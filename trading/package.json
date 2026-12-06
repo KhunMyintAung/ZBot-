@@ -9,7 +9,8 @@
     "compare": "node src/index.js compare",
     "check": "node src/index.js check",
     "bot": "node src/index.js bot",
-    "agent": "node src/index.js agent"
+    "agent": "node src/index.js agent",
+    "test": "node --test test/production-safety.test.js"
   },
   "engines": {
     "node": ">=21.7"

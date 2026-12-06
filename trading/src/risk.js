@@ -19,6 +19,10 @@ export function dayKey(ms) {
 
 // Daily kill switch. `day` is a mutable object: { key, startEquity, trades, halted }.
 export function checkDay(day, cfg, equity, nowMs) {
+  if (!Number.isFinite(equity) || equity <= 0) {
+    day.halted = true;
+    return { ok: false, reason: `invalid account equity (${equity}); refusing new trades`, justHalted: true };
+  }
   const k = dayKey(nowMs);
   if (day.key !== k) Object.assign(day, { key: k, startEquity: equity, trades: 0, halted: false });
   if (day.halted) return { ok: false, reason: 'halted for today' };

@@ -6,6 +6,22 @@ import { botTag } from './plain.js';
 fs.mkdirSync(STATE_DIR, { recursive: true });
 const logFile = path.join(STATE_DIR, 'bot.log');
 const journalFile = path.join(STATE_DIR, 'journal.csv');
+const TELEGRAM_TIMEOUT_MS = 8000;
+
+async function telegramFetch(url, options) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), TELEGRAM_TIMEOUT_MS);
+  try {
+    const response = await fetch(url, { ...options, signal: controller.signal });
+    const result = await response.json().catch(() => null);
+    if (!response.ok || !result?.ok) {
+      throw new Error(`Telegram HTTP ${response.status}: ${result?.description ?? 'invalid response'}`);
+    }
+    return result;
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 export function log(...parts) {
   const line = `[${new Date().toISOString()}] ${parts.join(' ')}`;
@@ -16,7 +32,7 @@ export function log(...parts) {
 export async function telegram(cfg, text) {
   if (!cfg.telegramToken || !cfg.telegramChatId) return;
   try {
-    await fetch(`https://api.telegram.org/bot${cfg.telegramToken}/sendMessage`, {
+    await telegramFetch(`https://api.telegram.org/bot${cfg.telegramToken}/sendMessage`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ chat_id: cfg.telegramChatId, text: `${botTag(cfg)}\n\n${text}` }),
@@ -31,7 +47,7 @@ export async function alertButtons(cfg, text, keyboard) {
   log(text.split('\n')[0]);
   if (!cfg.telegramToken || !cfg.telegramChatId) return;
   try {
-    await fetch(`https://api.telegram.org/bot${cfg.telegramToken}/sendMessage`, {
+    await telegramFetch(`https://api.telegram.org/bot${cfg.telegramToken}/sendMessage`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ chat_id: cfg.telegramChatId, text: `${botTag(cfg)}\n\n${text}`, reply_markup: { inline_keyboard: keyboard } }),
@@ -46,7 +62,7 @@ export async function groupSignal(cfg, text) {
   if (!cfg.telegramToken || !cfg.telegramGroupId || !cfg.groupShare.includes('trades')) return;
   const tag = cfg.mode === 'live' ? '' : '🧪 စမ်းသပ် (Paper) Trade · ငွေအစစ် မဟုတ်\n';
   try {
-    await fetch(`https://api.telegram.org/bot${cfg.telegramToken}/sendMessage`, {
+    await telegramFetch(`https://api.telegram.org/bot${cfg.telegramToken}/sendMessage`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ chat_id: cfg.telegramGroupId, disable_web_page_preview: true,
@@ -77,9 +93,7 @@ async function photoTo(cfg, chatId, png, caption) {
     form.append('chat_id', chatId);
     form.append('caption', caption.slice(0, 1024));
     form.append('photo', new Blob([png], { type: 'image/png' }), 'signal.png');
-    const r = await fetch(`https://api.telegram.org/bot${cfg.telegramToken}/sendPhoto`, { method: 'POST', body: form });
-    const j = await r.json();
-    if (!j.ok) throw new Error(j.description);
+    await telegramFetch(`https://api.telegram.org/bot${cfg.telegramToken}/sendPhoto`, { method: 'POST', body: form });
     return true;
   } catch (e) {
     log('group photo failed:', e.message);

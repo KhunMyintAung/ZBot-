@@ -82,6 +82,7 @@ fi
 sed -i 's/\r$//' "$APP/.env"   # Windows line endings
 mkdir -p "$APP/state" "$APP/data"
 chown -R zbot:zbot /opt/zbot
+chmod 700 "$APP/state" "$APP/data"
 chmod 600 "$APP/.env"
 echo "Installing Node packages (Claude SDK for the Telegram agent)..."
 sudo -u zbot -H bash -c "cd $APP && npm ci --omit=dev --no-audit --no-fund --loglevel=error"
@@ -118,6 +119,7 @@ Wants=network-online.target
 User=zbot
 WorkingDirectory=$APP
 ExecStart=$(command -v node) src/index.js dashboard
+UMask=0077
 Restart=always
 RestartSec=5
 # The bot runs as a child of the dashboard. Keep it alive when only the dashboard restarts.
@@ -138,6 +140,7 @@ Wants=network-online.target
 User=zbot
 WorkingDirectory=$APP
 ExecStart=$(command -v node) src/index.js agent
+UMask=0077
 Restart=always
 RestartSec=10
 # A bot started from Telegram must survive an agent restart.

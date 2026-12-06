@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { STATE_DIR } from './config.js';
 import { Binance, floorTo, roundTo } from './binance.js';
 import { prepare, signalAt } from './strategies.js';
@@ -10,6 +11,8 @@ import { trailStop } from './backtest.js';
 import { fngNow, sentimentBlock } from './fa.js';
 import { acquireLock, readControl, pendingCommands } from './control.js';
 import { aiReview, resolveSkipped } from './aireview.js';
+import { bindAccount, validateFuturesPositions } from './safety.js';
+import { writeJsonAtomic } from './persistence.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -38,7 +41,25 @@ export async function runBot(cfg) {
   const state = fs.existsSync(stateFile)
     ? JSON.parse(fs.readFileSync(stateFile, 'utf8'))
     : { positions: {}, lastBarT: {}, day: {}, paperEquity: cfg.startBalance };
-  const save = () => fs.writeFileSync(stateFile, JSON.stringify(state, null, 2));
+  state.positions ??= {};
+  state.lastBarT ??= {};
+  state.day ??= {};
+  const save = () => writeJsonAtomic(stateFile, state);
+
+  if (cfg.mode !== 'paper') {
+    bindAccount(state, cfg.apiKey);
+    save();
+    if (state.pendingEntry) {
+      throw new Error(`An entry order may have reached Binance (${state.pendingEntry.clientOrderId}). Do not clear this state blindly: inspect the order, position, and protective exits on Binance, reconcile them, then restart.`);
+    }
+    if (cfg.market === 'futures') {
+      const [mode, exchangePositions] = await Promise.all([ex.futuresPositionMode(), ex.futuresPositions()]);
+      validateFuturesPositions({
+        symbols: cfg.symbols, positions: state.positions, exchangePositions, rules,
+        dualSidePosition: mode.dualSidePosition === true || mode.dualSidePosition === 'true',
+      });
+    }
+  }
 
   const orphan = Object.keys(state.positions).filter((s) => !cfg.symbols.includes(s));
   if (orphan.length) await alert(cfg, `⚠️ ${orphan.join(', ')} မှာ Trade ဖွင့်ထားတာ ရှိပေမယ့် Bot ရဲ့ Coin စာရင်း (SYMBOLS) ထဲ မပါလို့ Bot က မထိန်းပေးနိုင်ပါ။ Binance မှာ ကိုယ်တိုင် စစ်ပါ။`);
@@ -118,6 +139,10 @@ export async function tick(cfg, ex, rules, state, save) {
   for (const s of syms) {
     if (state.positions[s]) await managePosition({ ...cfg, symbol: s }, ex, rules[s], state, save, prices[s]);
   }
+  if (state.pendingEntry) {
+    log(`entry ${state.pendingEntry.clientOrderId} is unresolved; refusing new entries until exchange state is reconciled`);
+    return;
+  }
 
   // ---- 2. shared daily kill switch ----
   const equity = cfg.mode === 'paper'
@@ -140,7 +165,8 @@ export async function tick(cfg, ex, rules, state, save) {
 
     if (state.positions[s]?.trailAtr) await moveTrail(c, ex, rules[s], state, save, last, x.atr.at(-1));
     if (state.positions[s]) continue;
-    if (!gate.ok) { log(`${s} no new trades: ${gate.reason}`); continue; }
+    const entryGate = checkDay(state.day, cfg, equity, Date.now());
+    if (!entryGate.ok) { log(`${s} no new trades: ${entryGate.reason}`); continue; }
     if (readControl().paused) { log(`${s} paused from dashboard: no new trades`); continue; }
     const sig = signalAt(cfg.strategy, x, candles.length - 1, c);
     if (sig && open >= cfg.maxOpen) {
@@ -287,16 +313,40 @@ async function openPosition(cfg, ex, rules, state, save, price, equity, sig) {
   let pos;
   if (cfg.mode === 'paper') {
     pos = { side: sig.side, qty, entry };
-  } else if (cfg.market === 'futures') {
-    const r = await ex.marketOrder(s, L ? 'BUY' : 'SELL', qty);
-    entry = Number(r.avgPrice) || price;
-    pos = { side: sig.side, qty: Number(r.executedQty) || qty, entry };
   } else {
-    const r = await ex.marketOrder(s, 'BUY', qty);
-    const filled = Number(r.executedQty);
-    entry = Number(r.cummulativeQuoteQty) / filled;
-    const feeInBase = (r.fills ?? []).filter((f) => f.commissionAsset === rules.base).reduce((a, f) => a + Number(f.commission), 0);
-    pos = { side: 'long', qty: floorTo(filled - feeInBase, rules.stepSize), entry };
+    const clientOrderId = `zb${Date.now().toString(36)}${crypto.randomBytes(6).toString('hex')}`;
+    state.pendingEntry = { clientOrderId, symbol: s, side: sig.side, quantity: qty, requestedAt: Date.now() };
+    save();
+    let r;
+    try {
+      r = await ex.marketOrder(s, L ? 'BUY' : 'SELL', qty, { clientOrderId });
+    } catch (e) {
+      // A transport/server error may happen after Binance accepted the request. Keep the intent and block new entries.
+      if (!e.network) { delete state.pendingEntry; save(); }
+      throw e;
+    }
+    if (cfg.market === 'futures') {
+      const filled = Number(r.executedQty);
+      if (!(filled > 0) || !Number.isFinite(filled)) {
+        if (['FILLED', 'EXPIRED', 'CANCELED', 'REJECTED'].includes(r.status)) { delete state.pendingEntry; save(); }
+        throw new Error(`Binance returned no confirmed fill for ${clientOrderId}; refusing to assume an open position.`);
+      }
+      entry = Number(r.avgPrice);
+      if (!(entry > 0) || !Number.isFinite(entry)) throw new Error(`Binance reported a fill for ${clientOrderId} without a valid average price; intent retained for manual reconciliation.`);
+      pos = { side: sig.side, qty: filled, entry };
+    } else {
+      const filled = Number(r.executedQty);
+      if (!(filled > 0) || !Number.isFinite(filled)) {
+        if (['FILLED', 'EXPIRED', 'CANCELED', 'REJECTED'].includes(r.status)) { delete state.pendingEntry; save(); }
+        throw new Error(`Binance returned no confirmed fill for ${clientOrderId}; refusing to assume an open position.`);
+      }
+      entry = Number(r.cummulativeQuoteQty) / filled;
+      if (!(entry > 0) || !Number.isFinite(entry)) throw new Error(`Binance reported a fill for ${clientOrderId} without a valid average price; intent retained for manual reconciliation.`);
+      const feeInBase = (r.fills ?? []).filter((f) => f.commissionAsset === rules.base).reduce((a, f) => a + Number(f.commission), 0);
+      const netQty = floorTo(filled - feeInBase, rules.stepSize);
+      if (!(netQty > 0)) throw new Error(`Binance reported a spot fill for ${clientOrderId} but the net base quantity is invalid; intent retained for manual reconciliation.`);
+      pos = { side: 'long', qty: netQty, entry };
+    }
   }
 
   const dir = L ? 1 : -1;
@@ -307,17 +357,28 @@ async function openPosition(cfg, ex, rules, state, save, price, equity, sig) {
   pos.reason = sig.reason;
   if (sig.trailAtr) { pos.trailAtr = sig.trailAtr; pos.best = entry; }
 
+  state.positions[s] = pos;
+  state.day.trades = (state.day.trades ?? 0) + 1;
+  save();
+
   if (cfg.mode !== 'paper') {
     try {
       await placeExits(cfg, ex, rules, pos);
     } catch (e) {
-      await emergencyClose(cfg, ex, pos, `Could not place stop-loss (${e.message})`);
-      return;
+      try {
+        await emergencyClose(cfg, ex, pos, `Could not place stop-loss (${e.message})`);
+        delete state.positions[s];
+        delete state.pendingEntry;
+        save();
+        await alert(cfg, `${s}: emergency close confirmed after exit placement failed. No open bot position remains.`);
+        return;
+      } catch (closeError) {
+        save();
+        throw new Error(`CRITICAL: ${s} entry ${state.pendingEntry?.clientOrderId ?? 'filled'} is still tracked but could not confirm protection or emergency close. Check Binance immediately. Exit error: ${e.message}; close error: ${closeError.message}`);
+      }
     }
+    delete state.pendingEntry;
   }
-
-  state.positions[s] = pos;
-  state.day.trades++;
   save();
   // one chart picture (Entry / SL / TP lines) for both the owner alert and the channel signal
   const png = await signalChart(cfg, rules, pos);
@@ -362,6 +423,7 @@ export async function channelSignal(cfg, rules, pos, reason, png = null) {
 // SL: given price, or 1.5 ATR. TP: given price, or the strategy's ATR trailing stop.
 async function manualOpen(cfg, ex, rules, state, save, c) {
   const s = c.symbol;
+  if (state.pendingEntry) throw new Error(`Another exchange entry is unresolved (${state.pendingEntry.clientOrderId}); inspect and reconcile Binance before opening more positions.`);
   if (!cfg.symbols.includes(s)) throw new Error(`${s} is not in SYMBOLS`);
   if (state.positions[s]) throw new Error(`${s} already has a position`);
   if (c.side === 'short' && !cfg.allowShort) throw new Error('Spot cannot short');
@@ -379,6 +441,9 @@ async function manualOpen(cfg, ex, rules, state, save, c) {
     ...(tp ? {} : { trailAtr: cfg.trend?.trailAtr ?? 3 }), reason: `Manual ${c.side} (owner)`,
   };
   const equity = cfg.mode === 'paper' ? state.paperEquity : await ex.equity(await Promise.all(cfg.symbols.map(async (q) => ({ rules: rules[q], price: await ex.price(q) }))));
+  state.day ??= {};
+  const gate = checkDay(state.day, cfg, equity, Date.now());
+  if (!gate.ok) throw new Error(`Manual entry blocked by daily risk controls: ${gate.reason}`);
   await alert(cfg, `Manual ${c.side.toUpperCase()} ${s} requested (SL ${+sl.toPrecision(6)}${tp ? `, TP ${tp}` : ', trailing'}).`);
   await openPosition({ ...cfg, symbol: s }, ex, rules[s], state, save, price, equity, sig);
 }
@@ -431,8 +496,18 @@ async function placeExits(cfg, ex, rules, pos) {
 // Never sit in a position without a stop: close it immediately.
 async function emergencyClose(cfg, ex, pos, why) {
   await alert(cfg, `${cfg.symbol}: ${why}. Closing the position now.`);
-  await ex.cancelAll(cfg.symbol).catch(() => {});
-  await ex.marketOrder(cfg.symbol, pos.side === 'long' ? 'SELL' : 'BUY', pos.qty, { reduceOnly: cfg.market === 'futures' });
+  let cancelError;
+  try { await ex.cancelAll(cfg.symbol); } catch (e) { cancelError = e; }
+  const result = await ex.marketOrder(cfg.symbol, pos.side === 'long' ? 'SELL' : 'BUY', pos.qty, { reduceOnly: cfg.market === 'futures' });
+  const filled = Number(result.executedQty);
+  const tolerance = Math.max(pos.qty * 1e-8, 1e-12);
+  if (!Number.isFinite(filled) || filled + tolerance < pos.qty) {
+    throw new Error(`Emergency close filled only ${filled}/${pos.qty}; residual position remains tracked. Reconcile it on Binance.`);
+  }
+  if (cancelError) {
+    try { await ex.cancelAll(cfg.symbol); }
+    catch (e) { throw new Error(`Market close filled, but protective order cancellation is unconfirmed (${cancelError.message}; retry: ${e.message}). Inspect Binance for a leftover exit order.`); }
+  }
 }
 
 // On each closed candle, pull the stop up (long) / down (short) behind the price.

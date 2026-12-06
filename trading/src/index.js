@@ -134,7 +134,8 @@ async function setPassword() {
   text = /^DASHBOARD_PASSWORD_HASH=.*$/m.test(text)
     ? text.replace(/^DASHBOARD_PASSWORD_HASH=.*$/m, line)
     : text.replace(/\s*$/, `\n\n# Dashboard login (hash only; set with: node src/index.js set-password)\n${line}\n`);
-  fs.writeFileSync(ENV_FILE, text);
+  fs.writeFileSync(ENV_FILE, text, { mode: 0o600 });
+  fs.chmodSync(ENV_FILE, 0o600);
   console.log('Password saved (hash only) in .env. Restart the dashboard to use it.');
 }
 

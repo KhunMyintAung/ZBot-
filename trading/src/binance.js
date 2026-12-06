@@ -145,18 +145,34 @@ export class Binance {
     return this.signed('POST', '/fapi/v1/leverage', { symbol, leverage });
   }
 
+  futuresPositionMode() {
+    return this.signed('GET', '/fapi/v1/positionSide/dual');
+  }
+
+  futuresPositions() {
+    return this.signed('GET', '/fapi/v2/positionRisk');
+  }
+
   async positionAmt(symbol) {
     const rows = await this.signed('GET', '/fapi/v2/positionRisk', { symbol });
     return rows.reduce((s, r) => s + Number(r.positionAmt), 0);
   }
 
-  marketOrder(symbol, side, quantity, { reduceOnly = false } = {}) {
+  marketOrder(symbol, side, quantity, { reduceOnly = false, clientOrderId } = {}) {
     if (this.market === 'spot') {
-      return this.signed('POST', '/api/v3/order', { symbol, side, type: 'MARKET', quantity, newOrderRespType: 'FULL' });
+      return this.signed('POST', '/api/v3/order', {
+        symbol, side, type: 'MARKET', quantity, newOrderRespType: 'FULL', ...(clientOrderId ? { newClientOrderId: clientOrderId } : {}),
+      });
     }
     const p = { symbol, side, type: 'MARKET', quantity, newOrderRespType: 'RESULT' };
     if (reduceOnly) p.reduceOnly = 'true';
+    if (clientOrderId) p.newClientOrderId = clientOrderId;
     return this.signed('POST', '/fapi/v1/order', p);
+  }
+
+  orderByClientId(symbol, clientOrderId) {
+    const endpoint = this.market === 'spot' ? '/api/v3/order' : '/fapi/v1/order';
+    return this.signed('GET', endpoint, { symbol, origClientOrderId: clientOrderId });
   }
 
   // Spot: stop-loss as STOP_LOSS_LIMIT sell sitting on the exchange.
@@ -191,6 +207,11 @@ export class Binance {
       return;
     }
     await this.signed('DELETE', '/fapi/v1/allOpenOrders', { symbol });
-    try { await this.signed('DELETE', '/fapi/v1/algoOpenOrders', { symbol }); } catch { /* endpoint may not exist / nothing open */ }
+    try {
+      await this.signed('DELETE', '/fapi/v1/algoOpenOrders', { symbol });
+    } catch (e) {
+      // Do not hide network, authentication, or other exchange failures: callers may be replacing exits.
+      if (e.code !== -2011 && e.code !== -404) throw e;
+    }
   }
 }

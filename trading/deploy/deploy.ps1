@@ -21,8 +21,10 @@ $stage = Join-Path $env:TEMP ('zbot-stage-' + [guid]::NewGuid().ToString('N'))
 $tgz = Join-Path $env:TEMP 'zbot-upload.tgz'
 
 Write-Host '==> Packing the bot (without state, data and backups)' -ForegroundColor Cyan
-robocopy $trading $stage /E /NFL /NDL /NJH /NJS /NP /XD state data node_modules .claude /XF .env.prev .env.backup *.tgz | Out-Null
+robocopy $trading $stage /E /NFL /NDL /NJH /NJS /NP /XD state data node_modules .claude /XF .env .env.* *.tgz | Out-Null
 if ($LASTEXITCODE -ge 8) { throw "robocopy failed ($LASTEXITCODE)" }
+# The dotenv wildcard above excludes the template too; copy back only the placeholder example.
+Copy-Item (Join-Path $trading '.env.example') (Join-Path $stage '.env.example') -Force
 if (Test-Path $tgz) { Remove-Item $tgz -Force }
 tar -czf $tgz -C $stage .
 if ($LASTEXITCODE -ne 0) { throw 'tar failed' }

@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parseEnv } from 'node:util';
 import { fileURLToPath } from 'node:url';
+import { STRATEGY_NAMES } from './strategies.js';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const STATE_DIR = path.join(ROOT, 'state');
@@ -16,11 +17,14 @@ reloadEnv();
 
 // Ignore notes written after a value on the same line: "MODE=paper   ← note" or "MODE=paper  # note"
 const clean = (v) => (v ?? '').split(/\s+(?:#|←)/)[0].trim();
+const VALID_INTERVALS = new Set(['1m', '3m', '5m', '15m', '30m', '1h', '2h', '4h', '6h', '8h', '12h', '1d']);
 const str = (k, d) => clean(process.env[k]) || d;
 const num = (k, d) => {
   const raw = clean(process.env[k]);
   const v = Number(raw);
-  return raw !== '' && Number.isFinite(v) ? v : d;
+  if (raw === '') return d;
+  if (!Number.isFinite(v)) throw new Error(`Config error: ${k} must be a finite number`);
+  return v;
 };
 
 // CLI flags like --symbol ETHUSDT --market spot override .env
@@ -100,11 +104,25 @@ function validate(c) {
   const errs = [];
   if (!['paper', 'testnet', 'live'].includes(c.mode)) errs.push('MODE must be paper, testnet or live');
   if (!['spot', 'futures'].includes(c.market)) errs.push('MARKET must be spot or futures');
+  if (!VALID_INTERVALS.has(c.interval)) errs.push(`INTERVAL must be one of: ${[...VALID_INTERVALS].join(', ')}`);
+  if (!STRATEGY_NAMES.includes(c.strategy)) errs.push(`STRATEGY must be one of: ${STRATEGY_NAMES.join(', ')}`);
   if (!(c.riskPct > 0 && c.riskPct <= 2)) errs.push('RISK_PCT must be between 0 and 2');
   if (!(c.dailyLossPct > 0 && c.dailyLossPct <= 10)) errs.push('DAILY_LOSS_PCT must be between 0 and 10');
   if (c.market === 'futures' && !(c.leverage >= 1 && c.leverage <= 10)) errs.push('LEVERAGE must be 1-10 (the bot refuses more)');
   if (!c.symbols.length) errs.push('SYMBOLS is empty');
-  if (!(c.maxOpen >= 1)) errs.push('MAX_OPEN_POSITIONS must be 1 or more');
+  if (new Set(c.symbols).size !== c.symbols.length) errs.push('SYMBOLS contains duplicates');
+  if (c.symbols.some((s) => !/^[A-Z0-9]{5,20}$/.test(s))) errs.push('SYMBOLS must contain Binance-style uppercase alphanumeric trading symbols');
+  if (!Number.isInteger(c.maxOpen) || c.maxOpen < 1 || c.maxOpen > 10) errs.push('MAX_OPEN_POSITIONS must be an integer from 1 to 10');
+  if (!Number.isInteger(c.maxTradesPerDay) || c.maxTradesPerDay < 1 || c.maxTradesPerDay > 100) errs.push('MAX_TRADES_PER_DAY must be an integer from 1 to 100');
+  if (!Number.isInteger(c.days) || c.days < 1 || c.days > 3650) errs.push('BACKTEST_DAYS must be an integer from 1 to 3650');
+  if (!Number.isInteger(c.pollSeconds) || c.pollSeconds < 1 || c.pollSeconds > 300) errs.push('POLL_SECONDS must be an integer from 1 to 300');
+  if (!(Number.isFinite(c.startBalance) && c.startBalance > 0)) errs.push('PAPER_BALANCE must be a positive number');
+  if (!(Number.isFinite(c.feePct) && c.feePct >= 0 && Number.isFinite(c.slippagePct) && c.slippagePct >= 0)) errs.push('FEE_PCT and SLIPPAGE_PCT must be non-negative numbers');
+  if (!(Number.isFinite(c.minRR) && c.minRR > 0 && Number.isFinite(c.minRRMeanrev) && c.minRRMeanrev > 0)) errs.push('MIN_RR values must be positive numbers');
+  if (!['trail', 'fixed'].includes(c.trend.exit)) errs.push('TREND_EXIT must be trail or fixed');
+  if (!(Number.isFinite(c.trend.trailAtr) && c.trend.trailAtr > 0 && Number.isFinite(c.trend.slAtr) && c.trend.slAtr > 0 && Number.isFinite(c.trend.tpAtr) && c.trend.tpAtr > 0)) errs.push('Trend ATR multipliers must be positive finite numbers');
+  if (!(Number.isFinite(c.trend.adxMin) && c.trend.adxMin >= 0 && c.trend.adxMin <= 100)) errs.push('TREND_ADX_MIN must be between 0 and 100');
+  if (!['bias', 'any'].includes(c.pattern.mode)) errs.push('PATTERN_MODE must be bias or any');
   if (c.riskPct * Math.min(c.maxOpen, c.symbols.length) > 4)
     errs.push(`RISK_PCT x open positions = ${c.riskPct * Math.min(c.maxOpen, c.symbols.length)}% at risk at once. Keep it <= 4% (lower RISK_PCT or MAX_OPEN_POSITIONS)`);
   if (errs.length) throw new Error('Config error:\n  - ' + errs.join('\n  - '));

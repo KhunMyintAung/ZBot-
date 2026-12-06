@@ -1,7 +1,7 @@
 # zBOT Trader — Binance Spot + Futures
 
 Rule-based trading bot ဖြစ်ပါတယ်။ Backtest စမ်းလို့ရတယ်၊ Risk manager နဲ့ Daily kill switch ပါပါတယ်။
-Node.js ပဲ လိုပါတယ် (library ထပ်သွင်းစရာ မလိုပါ)။
+Node.js 22+ လိုအပ်ပြီး ပထမတစ်ကြိမ် `npm ci` နဲ့ dependency တွေ ထည့်သွင်းရပါမယ်။
 
 > ⚠️ ပညာပေး Tool သာ ဖြစ်ပါတယ်။ အမြတ်အာမခံချက် မရှိပါ။ ငွေကြေးအကြံပေးချက် မဟုတ်ပါ။
 > ဆုံးရှုံးသွားရင်တောင် ခံနိုင်တဲ့ ငွေကိုပဲ ထည့်ပါ။
@@ -10,8 +10,12 @@ Node.js ပဲ လိုပါတယ် (library ထပ်သွင်းစရ�
 
 ```bash
 cd trading
-copy .env.example .env
+cp .env.example .env
+npm ci
+npm test
 ```
+
+`npm test` က Binance ကို မဆက်သွယ်ဘဲ safety logic ကို offline စမ်းသပ်ပါတယ်။
 
 ## အဆင့် ၁ — Backtest (API key မလို)
 
@@ -44,6 +48,12 @@ node src/index.js bot
 ## အဆင့် ၄ — Live (ငွေအစစ်)
 
 `MODE=live` နဲ့ `LIVE_CONFIRM=YES` နှစ်ခုလုံး ထည့်မှ Bot က စပါမယ်။ Account ရဲ့ ၁၀% လောက်နဲ့ပဲ စပါ။
+
+**ဤ code ကို live account ပေါ်တွင် validate မလုပ်ရသေးပါ။** Testnet မှာ entry, partial fill, SL/TP trigger, restart/reconciliation နဲ့ exchange/network failure အခြေအနေတွေကို ကိုယ်တိုင် အပြည့်စုံစမ်းပြီးမှ ဆုံးဖြတ်ပါ။ Live အမြတ် သို့မဟုတ် အရင်းအနှီးကာကွယ်မှုကို အာမမခံပါ။
+
+Hardening မှာ daily risk limit ကို manual entry အပါအဝင် စစ်ခြင်း၊ state ကို atomic/permission ကန့်သတ်ပြီး သိမ်းခြင်း၊ Futures One-way/Hedge Mode နဲ့ state/position မကိုက်လျှင် စမလုပ်ခြင်း၊ API-key fingerprint ဖြင့် saved account ကို bind လုပ်ခြင်း၊ order မတင်မီ intent ကို သိမ်းခြင်းတို့ ပါဝင်ပါတယ်။ Order timeout ဖြစ်ပြီး exchange က လက်ခံထားနိုင်သည့်အခါ `pendingEntry` ကို အလိုအလျောက် မဖျက်ပါနှင့်—Binance မှာ order, position, SL/TP ကို စစ်ပြီးမှ state ကို လက်ဖြင့် reconcile လုပ်ပါ။
+
+လက်ရှိ startup reconciliation က Futures position များအတွက်သာဖြစ်ပါတယ်။ Spot account ရှိပြီးသား coin balances/open orders ကို bot က အပြည့်အဝ reconcile မလုပ်နိုင်သေးပါ။ Exchange API, conditional order endpoint၊ Internet outage နဲ့ partial-fill behavior များသည် Testnet မှာ စမ်းသပ်ရန် လိုနေဆဲဖြစ်ပါတယ်။
 
 **API key လုံခြုံရေး:** Withdrawals **OFF**, IP restriction **ON**၊ `.env` ကို ဘယ်သူ့ကိုမှ မပေးပါနဲ့။
 
