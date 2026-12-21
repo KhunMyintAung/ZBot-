@@ -89,14 +89,14 @@ test('malformed numeric environment values fail fast', () => {
 });
 
 test('daily risk gate enforces loss, trade count, and invalid-equity fail-closed behavior', () => {
-  const cfg = { dailyLossPct: 3, maxTradesPerDay: 2 };
+  const cfg = { dailyLossPct: 2, maxTradesPerDay: 2 };
   const day = {};
   assert.equal(checkDay(day, cfg, 1000, Date.UTC(2026, 0, 1)).ok, true);
   day.trades = 2;
   assert.match(checkDay(day, cfg, 1000, Date.UTC(2026, 0, 1)).reason, /max 2/);
   day.trades = 0;
-  assert.equal(checkDay(day, cfg, 965, Date.UTC(2026, 0, 1)).justHalted, true);
-  assert.equal(checkDay(day, cfg, 965, Date.UTC(2026, 0, 1)).ok, false);
+  assert.equal(checkDay(day, cfg, 975, Date.UTC(2026, 0, 1)).justHalted, true);
+  assert.equal(checkDay(day, cfg, 975, Date.UTC(2026, 0, 1)).ok, false);
   assert.equal(checkDay({}, cfg, 0, Date.UTC(2026, 0, 2)).ok, false);
   assert.equal(checkDay({}, cfg, Number.NaN, Date.UTC(2026, 0, 2)).ok, false);
 });
@@ -447,8 +447,9 @@ test('Forex paper helpers normalize Yahoo bars and size/convert PnL in USD', () 
   assert.ok(Math.abs(forexPnl(eur, { side: 'long', entry: 1.10, qty: 10000 }, 1.11) - 100) < 1e-9);
   assert.ok(Math.abs(forexPnl(jpy, { side: 'long', entry: 160, qty: 16000 }, 161) - (16000 / 161)) < 1e-9);
   const sized = forexQty(eur, 1000, 0.5, 1.10, 0.005);
-  assert.equal(sized.riskAmt, 5);
-  assert.equal(sized.qty, 1000);
+  // 1x leverage ceiling caps notional at 950 USD, so modeled risk < 5 USD.
+  assert.ok(Math.abs(sized.qty * 1.10 - 950) < 1e-6);
+  assert.ok(sized.riskAmt < 5 && sized.riskAmt > 4);
 });
 
 

@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { loadConfig, parseArgs, DATA_DIR, ENV_FILE, STATE_DIR } from './config.js';
 import { Binance } from './binance.js';
-import { backtestPortfolio, summarize } from './backtest.js';
+import { backtestPortfolio, summarize, holdoutSummary, fundingVerified } from './backtest.js';
 import { STRATEGY_NAMES } from './strategies.js';
 import { runBot, preflightAccount } from './bot.js';
 import { bindAccount } from './safety.js';
@@ -15,6 +15,7 @@ zBOT Trader (Binance Spot + Futures, one or many coins)
   node src/index.js check     read-only API/account/protection preflight (MODE=testnet or live)
   node src/index.js bot       run the bot on all SYMBOLS (MODE from .env: paper | testnet | live)
   node src/index.js forex     run one Forex/Gold paper tick (MODE=paper, Yahoo public data)
+  node src/index.js journal-export [--format csv|json] [--out DIR]  Skill v1.1 journal export
   node src/index.js dashboard open http://localhost:8787 to watch and control the bot
   node src/index.js set-password   set the dashboard login password (needed on a VPS)
   node src/index.js agent     Telegram AI agent (needs TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, ANTHROPIC_API_KEY)
@@ -35,6 +36,21 @@ async function loadHistory(cfg, symbol) {
   return ks;
 }
 
+async function loadFunding(cfg) {
+  if (cfg.market !== 'futures') return;
+  const ex = new Binance({ ...cfg, mode: 'paper' });
+  try {
+    cfg.fundingEvents = {};
+    for (const s of cfg.symbols) cfg.fundingEvents[s] = await ex.fundingHistory(s, cfg.days);
+    const n = Object.values(cfg.fundingEvents).reduce((a, e) => a + e.length, 0);
+    console.log(`Funding history: ${n} events (${cfg.paperDataSource === 'testnet' ? 'testnet' : 'live'} public endpoint).`);
+    if (!n) delete cfg.fundingEvents;
+  } catch (e) {
+    delete cfg.fundingEvents;
+    console.log(`⚠️ Funding history UNVERIFIED (${e.message}); funding modeled as ${Number.isFinite(cfg.fundingPct8h) ? cfg.fundingPct8h + '%/8h assumption' : '0 — set FUNDING_PCT_8H to model an assumption'}.`);
+  }
+}
+
 async function loadAll(cfg) {
   if (cfg.faFilter) {
     const { fngHistory, backtestFilter } = await import('./fa.js');
@@ -42,6 +58,7 @@ async function loadAll(cfg) {
   }
   const series = {};
   for (const s of cfg.symbols) series[s] = await loadHistory(cfg, s);
+  await loadFunding(cfg);
   return series;
 }
 
@@ -73,10 +90,15 @@ function printReport(cfg, series, res) {
   console.log(`\n=== ${cfg.strategy} | ${cfg.market} ${cfg.symbols.join(',')} ${cfg.interval} | ${d(from)} → ${d(to)} ===`);
   console.log(`Start ${cfg.startBalance} USDT (one shared account), risk ${cfg.riskPct}%/trade, max ${cfg.maxOpen} open, ` +
     `fee ${cfg.feePct}%, slippage ${cfg.slippagePct}%` + (cfg.market === 'futures' ? `, leverage cap ${cfg.leverage}x` : ', long only'));
+  const hold = holdoutSummary(res.trades, cfg.startBalance, to);
+  console.log(`Data: ${cfg.paperDataSource === 'testnet' ? '⚠️ Binance TESTNET public history (differs from live; region restriction caveat)' : 'Binance live public history'} · PAPER-ONLY assessment, not live-ready evidence`);
+  console.log(`Costs modeled: fee ${cfg.feePct}%/side, slippage ${cfg.slippagePct}%, spread ${cfg.spreadPct}% · funding: ${fundingVerified(cfg) ? 'historical/assumed rate applied' : '⚠️ UNVERIFIED (modeled 0)'}`);
+  if (cfg.interval === '5m' && cfg.days >= 365) console.log('⚠️ 5m over long history is noise/fee dominated and testnet history is misleading; prefer 4h + holdout judgement.');
   console.table({
     'All data': row(r.all),
     'In-sample (first 70%)': row(r.ins),
     'Out-of-sample (last 30%)': row(r.oos),
+    'Holdout (final 6 months, untouched)': row(hold),
   });
   if (cfg.symbols.length > 1) {
     const per = {};
@@ -85,10 +107,14 @@ function printReport(cfg, series, res) {
     console.table(per);
   }
   console.log(`Max drawdown: ${f2(r.all.maxDDPct)}%   Final equity: ${f2(res.finalEquity)} USDT`);
-  const pass = r.all.trades >= 100 && r.all.profitFactor > 1.3 && r.all.maxDDPct < 20 && r.oos.profitFactor > 1.1;
+  // breakout4h is judged on the untouched holdout, no parameter tuning.
+  const pass = cfg.strategy === 'breakout4h'
+    ? hold.trades >= 20 && hold.netPnl > 0 && hold.profitFactor > 1.3
+    : r.all.trades >= 100 && r.all.profitFactor > 1.3 && r.all.maxDDPct < 20 && r.oos.profitFactor > 1.1;
+  console.log(`Holdout verdict inputs: net ${f2(hold.netPnl)} USDT, PF ${f2(hold.profitFactor)}, trades ${hold.trades} (final 6 months).`);
   console.log(pass
-    ? 'PASS: worth forward-testing in paper/testnet for 1-3 months.'
-    : 'NOT READY: needs PF>1.3, max DD<20%, 100+ trades, and out-of-sample PF>1.1. Do not trade it live.');
+    ? 'PASS (paper only): worth forward-testing in paper for 1-3 months. Not live-ready.'
+    : 'NOT READY — paper only, not live-ready. Do not trade it live.');
 }
 
 // Asks twice without showing the typed characters, saves only the hash to .env.
@@ -198,6 +224,12 @@ async function main() {
     }
     const eq = await ex.equity(coins);
     console.log(`OK. ${cfg.mode} ${cfg.market} preflight passed. Equity ≈ ${eq.toFixed(2)} ${coins[0].rules.quote}`);
+  } else if (cmd === 'journal-export') {
+    const { exportJournal } = await import('./journal.js');
+    const format = String(flags.format ?? 'csv').toLowerCase();
+    if (!['csv', 'json'].includes(format)) throw new Error('--format must be csv or json');
+    const out = exportJournal({ stateDir: STATE_DIR, outDir: flags.out ? path.resolve(String(flags.out)) : DATA_DIR, format });
+    console.log(`Journal exported: ${out.file} (${out.rows} trades)`);
   } else if (cmd === 'forex') {
     if (cfg.mode !== 'paper') throw new Error('Forex paper trading is only available with MODE=paper');
     const { runForexPaperTick } = await import('./forex.js');

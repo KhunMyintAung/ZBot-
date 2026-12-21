@@ -4,7 +4,7 @@ import crypto from 'node:crypto';
 import { STATE_DIR, reloadEnv, loadConfig } from '../config.js';
 import { Binance } from '../binance.js';
 import { summarize } from '../backtest.js';
-import { dayKey } from '../risk.js';
+import { mmtDayKey as dayKey } from '../risk.js';
 import { botProcess, readControl, writeControl, queueCommand, pendingCommands } from '../control.js';
 import {
   readState, journalRows, logTail, backtestTrades, startBot, getLastStartError, currentSettings, saveSettings,

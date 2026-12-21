@@ -17,32 +17,18 @@ export const EDITABLE = {
   SYMBOLS: { type: 'text' },
   INTERVAL: { type: 'select', options: ['15m', '30m', '1h', '2h', '4h', '6h', '12h', '1d'] },
   STRATEGY: { type: 'select', options: STRATEGY_NAMES },
-  RISK_PCT: { type: 'number', min: 0.1, max: 2, step: 0.1 },
+  RISK_PCT: { type: 'number', min: 0.1, max: 1, step: 0.1 }, // Skill v1.1: default 0.5, max 1
   MAX_OPEN_POSITIONS: { type: 'number', min: 1, max: 10, step: 1 },
   MAX_TRADES_PER_DAY: { type: 'number', min: 1, max: 50, step: 1 },
-  DAILY_LOSS_PCT: { type: 'number', min: 0.5, max: 10, step: 0.5 },
+  DAILY_LOSS_PCT: { type: 'number', min: 0.5, max: 2, step: 0.5 }, // UTC daily halt, max 2
   LEVERAGE: { type: 'number', min: 1, max: 10, step: 1 },
   TREND_EXIT: { type: 'select', options: ['trail', 'fixed'] },
   TREND_TRAIL_ATR: { type: 'number', min: 1, max: 6, step: 0.5 },
   PAPER_BALANCE: { type: 'number', min: 50, max: 1000000, step: 50 },
 };
 
-export function parseCsv(text) {
-  const lines = text.trim().split(/\r?\n/);
-  if (lines.length < 2) return [];
-  const head = lines[0].split(',');
-  return lines.slice(1).map((line) => {
-    const cells = [];
-    let cur = '', q = false;
-    for (const ch of line) {
-      if (ch === '"') q = !q;
-      else if (ch === ',' && !q) { cells.push(cur); cur = ''; }
-      else cur += ch;
-    }
-    cells.push(cur);
-    return Object.fromEntries(head.map((h, i) => [h, cells[i] ?? '']));
-  });
-}
+export { parseCsv } from './journal.js';
+import { parseCsv } from './journal.js';
 
 export const readIf = (f) => (fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : '');
 export const stateFileOf = (cfg) => path.join(STATE_DIR, `${cfg.mode}-${cfg.market}-portfolio.json`);
@@ -61,12 +47,34 @@ export function logTail(n = 40) {
 export function backtestTrades(cfg) {
   const name = cfg.symbols.length > 1 ? `portfolio${cfg.symbols.length}` : cfg.symbol;
   const file = path.join(DATA_DIR, `trades-${cfg.strategy}-${cfg.market}-${name}-${cfg.interval}.csv`);
-  if (!fs.existsSync(file)) return { file: null, trades: [], startBalance: cfg.startBalance };
+  if (!fs.existsSync(file)) return { file: null, trades: [], startBalance: cfg.startBalance, meta: null };
   const trades = parseCsv(fs.readFileSync(file, 'utf8')).map((t) => ({
     t: Date.parse(t.entry_time), symbol: t.symbol, side: t.side, pnl: Number(t.pnl), R: Number(t.R),
     why: t.exit_reason, equity: Number(t.equity),
   }));
-  return { file: path.basename(file), trades, startBalance: cfg.startBalance };
+  const wins = trades.filter((t) => t.pnl > 0);
+  const grossW = wins.reduce((a, t) => a + t.pnl, 0);
+  const grossL = -trades.filter((t) => t.pnl <= 0).reduce((a, t) => a + t.pnl, 0);
+  let peak = cfg.startBalance, maxDD = 0;
+  for (const t of trades) { peak = Math.max(peak, t.equity); if (peak > 0) maxDD = Math.max(maxDD, (peak - t.equity) / peak); }
+  const net = trades.reduce((a, t) => a + t.pnl, 0);
+  const pf = grossL ? grossW / grossL : (grossW ? Infinity : 0);
+  const ready = trades.length >= 100 && pf > 1.3 && maxDD < 0.2;
+  return {
+    file: path.basename(file), trades, startBalance: cfg.startBalance,
+    meta: {
+      strategy: cfg.strategy, market: cfg.market, interval: cfg.interval,
+      dataSource: cfg.paperDataSource === 'testnet' ? 'Binance testnet public data' : 'Binance public data',
+      paperOnly: true, ready, verdict: ready ? 'PASS (paper forward-test only)' : 'NOT READY — paper only, not live-ready',
+      trades: trades.length, winRatePct: trades.length ? (wins.length / trades.length) * 100 : 0,
+      profitFactor: pf, netPct: (net / cfg.startBalance) * 100, maxDrawdownPct: maxDD * 100,
+      warnings: [
+        cfg.paperDataSource === 'testnet' ? 'Testnet prices/history differ from live Binance; do not judge live readiness from this.' : null,
+        cfg.interval === '5m' ? '5m backtests are noise/fee dominated; long testnet history is especially misleading.' : null,
+        'Backtest ≠ live: fees/spread/slippage/funding are modeled, fills can gap beyond modeled stops.',
+      ].filter(Boolean),
+    },
+  };
 }
 
 // ---------- start ----------

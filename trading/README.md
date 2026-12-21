@@ -240,7 +240,7 @@ Order မှား၊ Key မှား စတဲ့ Error အစစ် ၅ က�
 
 - Equity, Daily kill switch, Margin/Cash limit အားလုံး မျှသုံးတယ်
 - `MAX_OPEN_POSITIONS` ထက် ပိုမဖွင့်ဘူး
-- `RISK_PCT × MAX_OPEN_POSITIONS` က 4% ထက် ပိုရင် Bot က စမှာ မဟုတ်ဘူး
+- Skill v1.1: `RISK_PCT` default 0.5%, max 1% · total open risk ≤ 2% · UTC daily loss halt max 2% · leverage default 1x (explicit `LEVERAGE` = authorized ceiling, isolated margin)
 
 ```bash
 node src/index.js backtest --strategy trend --market futures --symbols BTCUSDT,ETHUSDT,SOLUSDT,BNBUSDT --interval 4h --days 1460 --risk 0.5
@@ -263,8 +263,8 @@ Risk 1% ဆိုရင် အမြတ် ၂ ဆ ဖြစ်ပေမယ့�
 
 ## Risk Rules (Code ထဲမှာ အတင်းထည့်ထားတာ)
 
-- Trade တစ်ခုကို Equity ရဲ့ `RISK_PCT`% သာ Risk ယူမယ် (2% ထက်ပိုရင် Bot က လက်မခံ)
-- တစ်ရက် `DAILY_LOSS_PCT`% ရှုံးရင် → မြန်မာစံတော်ချိန် နောက်တစ်ရက်အထိ ရပ်မယ်
+- Trade တစ်ခုကို Equity ရဲ့ `RISK_PCT`% သာ Risk ယူမယ် (1% ထက်ပိုရင် Bot က လက်မခံ; fees/slippage/spread အပါအဝင် modeled loss)
+- UTC တစ်ရက် `DAILY_LOSS_PCT`% (max 2%) ရှုံးရင် / projected stop loss နဲ့ပေါင်းရင် ပြည့်ရင် → နောက် UTC နေ့အထိ Trade အသစ် ရပ်မယ်။ Existing `.env` မှာ `DAILY_LOSS_PCT=3` ရှိရင် restart မလုပ်ခင် `2` ပြောင်းပါ။
 - Leverage 10x ထက်ပိုရင် လက်မခံ၊ margin/leverage mismatch ကို position/open order ရှိနေချိန် အလိုအလျောက် မပြောင်း
 - SL/TP ပျောက်နေရင် ပြန်တင်မယ်၊ ပြန်တင်လို့မရရင် Position ကို emergency close လုပ်မယ်
 - Manual/unmanaged order သို့မဟုတ် state/position mismatch ရှိရင် Trade အသစ် မဝင်ဘူး
@@ -290,3 +290,28 @@ Risk 1% ဆိုရင် အမြတ် ၂ ဆ ဖြစ်ပေမယ့�
 ## Forex/Gold Paper Trading
 
 `MODE=paper` နဲ့ `FOREX_PAPER_ENABLED=true` ထားရင် Crypto paper bot နဲ့အတူ Forex/Gold paper account သီးသန့် run ပါမယ်။ Default symbols က `EURUSD,GBPUSD,USDJPY,AUDUSD,XAUUSD`၊ timeframe က `FOREX_INTERVAL=5m`၊ equity က `FOREX_PAPER_BALANCE=1000` USD ပါ။ Data က Yahoo Finance public chart data ဖြစ်ပြီး Gold (`XAUUSD`) က GC futures proxy ကို သုံးပါတယ်။ Spread ကို simulate လုပ်ထားပြီး state က `state/forex-paper-portfolio.json`၊ journal က `state/forex-journal.csv` မှာ သိမ်းပါတယ်။ တစ်ခါတည်း tick စမ်းချင်ရင် `node src/index.js forex` run ပါ။ Live Forex order မတင်ပါ။
+
+
+## Bot 4H Breakout (`breakout4h`, paper only)
+
+BTCUSDT/ETHUSDT/SOLUSDT/BNBUSDT USDⓈ-M perpetuals, 4H candles only, `MODE=paper` only
+(the bot refuses testnet/live with this strategy; runtime is not switched automatically).
+
+- Long: closed 4H close > highest high of prior 20 candles (signal candle excluded) → enter next candle open. Short mirrored (prior-20 lowest low).
+- Stop-loss: 2×ATR(14) from entry, ATR at signal candle close. Never widened.
+- No fixed TP. **10-candle exit trigger** shown separately: Long trigger = lowest low of prior 10 candles, Short trigger = highest high of prior 10 (candle being checked excluded). Only when a candle close crosses the trigger (Long close < trigger, Short close > trigger) does it exit at the next candle open. Stop hit first = stop exit.
+- Risk: max 0.50%/trade, total open risk ≤ 2%, effective leverage ≤ 1x unless explicit `LEVERAGE` ceiling, UTC daily loss 2% halt.
+- Backtest: `node src/index.js backtest --strategy breakout4h --market futures --symbols BTCUSDT,ETHUSDT,SOLUSDT,BNBUSDT --interval 4h --days 1460`
+  Fees, spread, slippage and funding are modeled (historical funding fetched from the public
+  endpoint when available; otherwise labelled UNVERIFIED, never fabricated). Final 6 months are
+  reported as an untouched holdout and judged by holdout net P&L / profit factor / max drawdown.
+  Binance live history may be region-restricted; testnet history is labelled and differs from live.
+  A NOT READY backtest is paper-only evidence, not live-ready.
+
+## Journal export (Skill v1.1)
+
+`node src/index.js journal-export --format csv|json` writes `data/zbot-journal-YYYY-MM-DD.csv|json`
+(exact Skill field order, decimal strings, nulls for unknown values, CRLF CSV with
+formula-injection escaping). Old `journal.csv` / `forex-journal.csv` remain readable.
+Forex swap is UNVERIFIED (Yahoo Finance has no broker swap); crypto funding is shown from the
+public endpoint when available, otherwise UNVERIFIED.

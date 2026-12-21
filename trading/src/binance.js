@@ -115,6 +115,41 @@ export class Binance {
     return price;
   }
 
+  // Public 24h stats for dashboard price cards (no key, paper-safe).
+  async ticker24h(symbol) {
+    const path = this.market === 'futures' ? '/fapi/v1/ticker/24hr' : '/api/v3/ticker/24hr';
+    const r = await this.public(path, { symbol });
+    const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : null);
+    return { symbol, price: num(r.lastPrice), changePct24h: num(r.priceChangePercent), high24h: num(r.highPrice), low24h: num(r.lowPrice) };
+  }
+
+  // Current funding (futures public). Returns null when unavailable so
+  // callers label funding UNVERIFIED instead of fabricating a rate.
+  async fundingNow(symbol) {
+    if (this.market !== 'futures') return null;
+    try {
+      const r = await this.public('/fapi/v1/premiumIndex', { symbol });
+      const rate = Number(r.lastFundingRate);
+      return Number.isFinite(rate) ? { rate, nextFundingT: Number(r.nextFundingTime) || null, source: this.base.includes('testnet') ? 'Binance Futures testnet public' : 'Binance Futures public' } : null;
+    } catch { return null; }
+  }
+
+  // Historical funding events for backtests (public, paged by 1000).
+  async fundingHistory(symbol, days) {
+    if (this.market !== 'futures') return [];
+    let start = Date.now() - days * 86400e3;
+    const out = [];
+    while (start < Date.now()) {
+      const rows = await this.public('/fapi/v1/fundingRate', { symbol, startTime: start, limit: 1000 });
+      if (!Array.isArray(rows) || !rows.length) break;
+      out.push(...rows.map((r) => ({ t: Number(r.fundingTime), rate: Number(r.fundingRate) })).filter((e) => Number.isFinite(e.t) && Number.isFinite(e.rate)));
+      const last = out.at(-1)?.t;
+      if (!last || rows.length < 1000) break;
+      start = last + 1;
+    }
+    return out;
+  }
+
   async symbolRules(symbol) {
     const info = await this.public(this.p.info, this.market === 'spot' ? { symbol } : {});
     const s = info.symbols?.find((x) => x.symbol === symbol);

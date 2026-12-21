@@ -3,11 +3,11 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { STATE_DIR } from './config.js';
 import { Binance, floorTo, roundTo } from './binance.js';
-import { prepare, signalAt } from './strategies.js';
-import { positionSize, maxNotional, checkDay } from './risk.js';
+import { prepare, signalAt, channelExitAt, channelTrigger } from './strategies.js';
+import { sizeForRisk, modeledLossPerUnit, candidateRiskBudget, totalOpenRisk, maxNotional, checkDay } from './risk.js';
 import { log, alert, alertButtons, journal, groupSignal, groupPhoto, alertPhoto } from './notify.js';
 import { runForexPaperTick } from './forex.js';
-import { openMm, closeMm, reasonMm, whyMm, sideMm, sideIcon, priceStr, startMm } from './plain.js';
+import { openMm, closeMm, reasonMm, whyMm, sideMm, sideIcon, priceStr, startMm, signalSummaryMm, fmtNum } from './plain.js';
 import { trailStop } from './backtest.js';
 import { fngNow, sentimentBlock } from './fa.js';
 import { acquireLock, readControl, pendingCommands, processCommands, recoverCommands } from './control.js';
@@ -20,6 +20,8 @@ import { writeJsonAtomic } from './persistence.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const clone = (value) => structuredClone(value);
+const costOpts = (cfg) => ({ feePct: cfg.feePct, slippagePct: cfg.slippagePct + (cfg.spreadPct ?? 0) / 2 });
+const openRiskOf = (cfg, state) => totalOpenRisk(Object.values(state.positions ?? {}), costOpts(cfg));
 
 function permanentError(message) {
   const error = new Error(message);
@@ -91,7 +93,7 @@ export async function placeExits(cfg, ex, rules, pos, { only = null, version = p
       const side = pos.side === 'long' ? 'SELL' : 'BUY';
       const exits = [
         { key: 'sl', type: 'STOP_MARKET', triggerPrice: pos.sl },
-        ...(!pos.trailAtr ? [{ key: 'tp', type: 'TAKE_PROFIT_MARKET', triggerPrice: pos.tp }] : []),
+        ...(!pos.trailAtr && !pos.exitChannel ? [{ key: 'tp', type: 'TAKE_PROFIT_MARKET', triggerPrice: pos.tp }] : []),
       ];
       for (const exit of exits) {
         if (wanted && !wanted.has(exit.key)) continue;
@@ -619,8 +621,8 @@ export async function tick(cfg, ex, rules, state, save) {
   const equity = cfg.mode === 'paper'
     ? state.paperEquity
     : await ex.equity(syms.map((s) => ({ rules: rules[s], price: prices[s] })));
-  const gate = checkDay(state.day, cfg, equity, Date.now());
-  if (gate.justHalted) await alert(cfg, `⛔ ဒီနေ့ ရှုံးတာ များလို့ ရပ်ပါပြီ (${gate.reason})။ မနက်ဖြန် (မြန်မာစံတော်ချိန်) အထိ Trade အသစ် မဝင်ပါ။`);
+  const gate = checkDay(state.day, cfg, equity, Date.now(), openRiskOf(cfg, state));
+  if (gate.justHalted) await alert(cfg, `⛔ UTC တစ်ရက် ရှုံးနိုင်ခြေ ${cfg.dailyLossPct}% ပြည့်လို့ ရပ်ပါပြီ (${gate.reason})။ နောက် UTC နေ့အထိ Trade အသစ် မဝင်ပါ။`);
 
   for (const s of syms) {
     const c = { ...cfg, symbol: s };
@@ -635,14 +637,25 @@ export async function tick(cfg, ex, rules, state, save) {
 
     const i = candles.length - 1;
     const sig = state.positions[s] ? null : signalAt(cfg.strategy, x, i, c);
-    const fmt = (v, d = 2) => Number.isFinite(v) ? v.toFixed(d) : 'n/a';
+    const fmt = fmtNum;
     const trend = last.c > x.ema200[i] ? 'above EMA200' : last.c < x.ema200[i] ? 'below EMA200' : 'at EMA200';
     const emaCross = x.ema20[i] > x.ema50[i] ? 'EMA20>EMA50' : x.ema20[i] < x.ema50[i] ? 'EMA20<EMA50' : 'EMA20=EMA50';
     log(`${s} analyze ${cfg.interval} ${cfg.strategy}: close=${last.c} ${trend} ${emaCross} RSI=${fmt(x.rsi[i], 1)} ADX=${fmt(x.adx[i], 1)} ATR=${fmt(x.atr[i], 4)} decision=${state.positions[s] ? 'manage position' : sig ? `signal ${sig.side} (${sig.reason})` : 'no signal, wait'}`);
 
+    if (state.positions[s]?.exitChannel) {
+      const pos = state.positions[s];
+      pos.exitTrigger = channelTrigger(x, i, pos.side);
+      const ex10 = channelExitAt(x, i, pos.side);
+      if (ex10 && cfg.mode === 'paper') {
+        // Stop already checked intrabar in managePosition (stop first);
+        // channel exit fills at next candle open, approximated by current price.
+        log(`${s} 10-candle exit trigger hit (close=${last.c} trigger=${ex10.trigger}); closing paper position`);
+        await recordClose(c, state, save, { exit: prices[s], why: 'EXIT10' });
+      } else save();
+    }
     if (state.positions[s]?.trailAtr) await moveTrail(c, ex, rules[s], state, save, last, x.atr.at(-1));
     if (state.positions[s]) continue;
-    const entryGate = checkDay(state.day, cfg, equity, Date.now());
+    const entryGate = checkDay(state.day, cfg, equity, Date.now(), openRiskOf(cfg, state));
     if (!entryGate.ok) { log(`${s} no new trades: ${entryGate.reason}`); continue; }
     if (readControl().paused) { log(`${s} paused from dashboard: no new trades`); continue; }
     if (sig && open >= cfg.maxOpen) {
@@ -689,12 +702,15 @@ async function skipAlert(cfg, sig, last, whyText, button = true) {
     fs.mkdirSync(STATE_DIR, { recursive: true, mode: 0o700 });
     writeJsonAtomic(SKIPPED_FILE, list);
   } catch (e) { log(`skipped-signals save failed ${e.message}`); }
+  const tp = sig.exitTrigger ?? +(entry + (L ? 1 : -1) * Math.min(sig.tpDist, 3 * sig.stopDist)).toPrecision(6);
   const text = [
     `⏭️ ${sideIcon(sig.side)} ${coin} ${L ? 'Long' : 'Short'} Signal တွေ့ပေမယ့် မဝင်လိုက်ပါ`,
     '',
-    `❓ Signal: ${reasonMm(sig.reason)}`,
-    `🚫 မဝင်တဲ့ အကြောင်း: ${whyText}`,
-    `💵 ဈေး: ${priceStr(entry)} · 🛑 Stop-loss: ${priceStr(sl)}`,
+    signalSummaryMm({ status: 'WATCH', symbol: s, side: sig.side, entry, sl,
+      tps: sig.exitTrigger != null ? [] : [[sig.trailAtr ? 'TP1 (modeled, trailing)' : 'TP1', tp]],
+      exitTrigger: sig.exitTrigger ?? null, trailing: !!sig.trailAtr,
+      reason: sig.reason, blocker: whyText,
+      funding: cfg.market === 'futures' ? 'UNVERIFIED (signal skipped; funding not checked)' : 'NOT_APPLICABLE (spot)' }),
     ...(button ? ['', 'ဝင်ချင်ရင် အောက်က ခလုတ်ကို နှိပ်ပါ (၄ နာရီအတွင်း)။ နှိပ်ပြီးရင် Yes/No ထပ်မေးပါမယ်။'] : []),
   ].join('\n');
   if (!button) return alert(cfg, text);
@@ -735,6 +751,8 @@ export async function recordClose(cfg, state, save, closed) {
   await alert(cfg, closeMm({
     mode: cfg.mode, symbol: s, side: snapshot.side, entry: snapshot.entry,
     exit: closing.exit, pnl: closing.pnl, why: closing.why,
+    sl: snapshot.sl, tp: snapshot.exitChannel ? null : snapshot.tp,
+    exitTrigger: snapshot.exitChannel ? snapshot.exitTrigger : null,
   }));
   const dir = snapshot.side === 'long' ? 1 : -1;
   const pct = ((closing.exit - snapshot.entry) / snapshot.entry) * dir * 100;
@@ -764,7 +782,7 @@ export async function managePosition(cfg, ex, rules, state, save, price) {
     let closed = null;
     if (L ? price <= p.sl : price >= p.sl) {
       closed = { exit: price, why: p.trailAtr && (L ? p.sl > p.entry : p.sl < p.entry) ? 'TRAIL' : 'SL' };
-    } else if (L ? price >= p.tp : price <= p.tp) closed = { exit: price, why: 'TP' };
+    } else if (!p.exitChannel && (L ? price >= p.tp : price <= p.tp)) closed = { exit: price, why: 'TP' };
     if (closed) await recordClose(cfg, state, save, closed);
     return;
   }
@@ -1077,7 +1095,19 @@ export async function openPosition(cfg, ex, rules, state, save, price, equity, s
     return { opened: false, reason: 'no margin/cash room left' };
   }
 
-  let qty = positionSize({ equity, riskPct: cfg.riskPct, stopDist: sig.stopDist, entry: price, maxNotional: room });
+  const openRisk = openRiskOf(cfg, state);
+  if (!Number.isFinite(openRisk)) {
+    log(`${s} signal ${sig.side} skipped: existing open risk cannot be verified (fail closed)`);
+    return { opened: false, reason: 'existing open risk unverifiable' };
+  }
+  const riskPct = cfg.strategy === 'breakout4h' ? Math.min(cfg.riskPct, 0.5) : cfg.riskPct;
+  const budget = candidateRiskBudget({ equity, riskPct, openRisk, day: state.day, dailyLossPct: cfg.dailyLossPct });
+  if (!(budget > 0)) {
+    log(`${s} signal ${sig.side} skipped: risk budget exhausted (total open/daily cap)`);
+    return { opened: false, reason: 'risk budget exhausted (total open 2% / UTC daily 2%)' };
+  }
+  const plannedSl = price - (L ? 1 : -1) * sig.stopDist;
+  let qty = sizeForRisk({ riskAmt: budget, entry: price, stop: plannedSl, ...costOpts(cfg), maxNotional: room, qtyStep: rules.stepSize });
   qty = floorTo(qty, rules.stepSize);
   if (qty < rules.minQty || qty * price < rules.minNotional) {
     log(`${s} signal ${sig.side} skipped: size ${qty} too small (minQty ${rules.minQty}, minNotional ${rules.minNotional}). Add funds or use fewer coins.`);
@@ -1100,7 +1130,7 @@ export async function openPosition(cfg, ex, rules, state, save, price, equity, s
       requestedAt: entryT,
       exitClientIds: {
         sl: exitClientId(s, plannedPos, 'sl', 0),
-        ...(sig.trailAtr ? {} : { tp: exitClientId(s, plannedPos, 'tp', 0) }),
+        ...(sig.trailAtr || sig.exitChannel ? {} : { tp: exitClientId(s, plannedPos, 'tp', 0) }),
       },
     };
     save();
@@ -1143,12 +1173,13 @@ export async function openPosition(cfg, ex, rules, state, save, price, equity, s
   const dir = L ? 1 : -1;
   pos.sl = roundTo(entry - dir * sig.stopDist, rules.tickSize);
   pos.tp = roundTo(entry + dir * sig.tpDist, rules.tickSize);
-  pos.riskAmt = pos.qty * sig.stopDist;
+  pos.riskAmt = pos.qty * modeledLossPerUnit({ entry, stop: pos.sl, ...costOpts(cfg) });
   pos.entryT = entryT;
   pos.reason = sig.reason;
   pos.exitVersion = 0;
   if (sig.commandId) pos.commandId = sig.commandId;
   if (sig.trailAtr) { pos.trailAtr = sig.trailAtr; pos.best = entry; }
+  if (sig.exitChannel) { pos.exitChannel = sig.exitChannel; pos.exitTrigger = sig.exitTrigger ?? null; }
   validatePositionShape(s, pos, cfg.market);
 
   state.positions[s] = pos;
@@ -1180,10 +1211,14 @@ export async function openPosition(cfg, ex, rules, state, save, price, equity, s
 
   const png = await signalChart(cfg, rules, pos);
   const tps = signalTargets(pos, rules?.tickSize);
+  const funding = cfg.market === 'futures' && ex.fundingNow ? await ex.fundingNow(s).catch(() => null) : null;
   await alertPhoto(cfg, png, openMm({
     mode: cfg.mode, symbol: s, side: pos.side, entry, sl: pos.sl, tps,
     trailing: !!pos.trailAtr, qty: pos.qty, riskAmt: pos.riskAmt,
     riskPct: cfg.riskPct, reason: sig.reason,
+    exitTrigger: pos.exitChannel ? pos.exitTrigger : null,
+    funding: cfg.market !== 'futures' ? 'NOT_APPLICABLE (spot)'
+      : funding ? `${(funding.rate * 100).toFixed(4)}% / 8h (${funding.source})` : 'UNVERIFIED (funding endpoint unavailable)',
   }));
   await channelSignal(cfg, rules, pos, sig.reason, png);
   return { opened: true, position: pos };
@@ -1204,6 +1239,7 @@ async function signalChart(cfg, rules, pos) {
 export function signalTargets(pos, tick = 0) {
   const dir = pos.side === 'long' ? 1 : -1, R = Math.abs(pos.entry - pos.sl);
   const rnd = (v) => (tick ? roundTo(v, tick) : +v.toPrecision(6));
+  if (pos.exitChannel) return [['10-candle exit trigger', rnd(pos.exitTrigger ?? pos.tp)]];
   if (!pos.trailAtr) return [['TP', pos.tp]];
   return [['TP1', rnd(pos.entry + dir * 1.5 * R)], ['TP2', rnd(pos.entry + dir * 3 * R)], ['TP3', rnd(pos.entry + dir * 5 * R)]];
 }
@@ -1263,7 +1299,10 @@ export async function manualOpen(cfg, ex, rules, state, save, c) {
   state.day ??= {};
   const gate = checkDay(state.day, cfg, equity, Date.now());
   if (!gate.ok) throw permanentError(`Manual entry blocked by daily risk controls: ${gate.reason}`);
-  await alert(cfg, `Manual ${c.side.toUpperCase()} ${s} requested (SL ${+sl.toPrecision(6)}${tp ? `, TP ${tp}` : ', trailing'}).`);
+  await alert(cfg, signalSummaryMm({ status: 'WATCH', symbol: s, side: c.side, entry: price, sl,
+    tps: tp ? [['TP1', tp]] : [['TP1 (modeled, trailing)', price + (L ? 1 : -1) * 1.5 * Math.abs(price - sl)]],
+    trailing: !tp, reason: 'Manual request (owner)', blocker: 'owner confirmation / risk budget check pending',
+    funding: cfg.market === 'futures' ? 'UNVERIFIED at request time' : 'NOT_APPLICABLE (spot)' }));
   const result = await openPosition({ ...cfg, symbol: s }, ex, rules[s], state, save, price, equity, sig);
   if (!result.opened && !result.emergencyClosed) throw permanentError(`Manual ${c.side} ${s} was not opened: ${result.reason}`);
   return result;

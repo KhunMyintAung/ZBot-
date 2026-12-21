@@ -1,5 +1,5 @@
-import { prepare, signalAt, WARMUP } from './strategies.js';
-import { positionSize, maxNotional, checkDay } from './risk.js';
+import { prepare, signalAt, channelExitAt, WARMUP } from './strategies.js';
+import { sizeForRisk, modeledLossPerUnit, candidateRiskBudget, totalOpenRisk, maxNotional, checkDay } from './risk.js';
 
 // Portfolio simulation over one or more coins sharing ONE account:
 //  - signal on the close of bar i, entry at the OPEN of bar i+1 (+ slippage)
@@ -15,9 +15,9 @@ export function backtestPortfolio(series, cfg) {
   }
   const times = [...new Set(syms.flatMap((s) => series[s].map((k) => k.t)))].sort((a, b) => a - b);
 
-  const fee = cfg.feePct / 100, slip = cfg.slippagePct / 100;
+  const fee = cfg.feePct / 100, slip = (cfg.slippagePct + (cfg.spreadPct ?? 0) / 2) / 100; // slippage + half spread
   let equity = cfg.startBalance, peak = equity, maxDD = 0;
-  const pos = {}, pending = {};
+  const pos = {}, pending = {}, pendingExit = {};
   const day = {};
   const trades = [];
   // DBS rule: after N losses in a row, stop opening trades for a while (cfg.lossStreak, cfg.lossPauseH).
@@ -29,11 +29,12 @@ export function backtestPortfolio(series, cfg) {
     const p = pos[s];
     const dir = p.side === 'long' ? 1 : -1;
     const exit = exitRaw * (1 - dir * slip);
-    const pnl = (exit - p.entry) * p.qty * dir - (p.entry + exit) * p.qty * fee;
+    const funding = fundingCost(cfg, s, p, k.t);
+    const pnl = (exit - p.entry) * p.qty * dir - (p.entry + exit) * p.qty * fee - funding;
     equity += pnl;
     peak = Math.max(peak, equity);
     maxDD = Math.max(maxDD, (peak - equity) / peak);
-    trades.push({ ...p, symbol: s, exit, exitT: k.t, pnl, R: pnl / p.riskAmt, why, equity });
+    trades.push({ ...p, symbol: s, exit, exitT: k.t, pnl, funding, R: pnl / p.riskAmt, why, equity });
     streak = pnl < 0 ? streak + 1 : 0;
     if (cfg.lossStreak && streak >= cfg.lossStreak) { pauseUntil = k.t + (cfg.lossPauseH ?? 24) * 3600e3; streak = 0; }
     delete pos[s];
@@ -43,21 +44,26 @@ export function backtestPortfolio(series, cfg) {
     // 1. fills and exits for every coin that has this bar
     for (const s of syms) {
       const i = at[s].get(t);
-      if (i === undefined || i < WARMUP) continue;
+      if (i === undefined || i < (cfg.strategy === 'breakout4h' ? 21 : WARMUP)) continue;
       const k = series[s][i], x = X[s];
 
+      if (pendingExit[s] && pos[s]) { close(s, k, k.o, pendingExit[s]); delete pendingExit[s]; }
       if (pending[s]) {
         const sig = pending[s];
         delete pending[s];
         const dir = sig.side === 'long' ? 1 : -1;
         const entry = k.o * (1 + dir * slip);
+        const sl = entry - dir * sig.stopDist;
         const room = maxNotional(cfg, equity) - openNotional();
-        if (room > 0) {
-          const qty = positionSize({ equity, riskPct: cfg.riskPct, stopDist: sig.stopDist, entry, maxNotional: room });
+        const openRisk = totalOpenRisk(Object.values(pos), { feePct: cfg.feePct, slippagePct: cfg.slippagePct + (cfg.spreadPct ?? 0) / 2 });
+        const budget = candidateRiskBudget({ equity, riskPct: Math.min(cfg.riskPct, cfg.strategy === 'breakout4h' ? 0.5 : cfg.riskPct), openRisk, day, dailyLossPct: cfg.dailyLossPct });
+        const qty = room > 0 ? sizeForRisk({ riskAmt: budget, entry, stop: sl, feePct: cfg.feePct, slippagePct: cfg.slippagePct + (cfg.spreadPct ?? 0) / 2, maxNotional: room }) : 0;
+        if (qty > 0) {
           pos[s] = {
-            side: sig.side, entry, qty, entryT: k.t, reason: sig.reason,
-            sl: entry - dir * sig.stopDist, tp: entry + dir * sig.tpDist,
-            riskAmt: qty * sig.stopDist, trailAtr: sig.trailAtr, best: entry,
+            side: sig.side, entry, qty, entryT: k.t, reason: sig.reason, sl,
+            tp: entry + dir * sig.tpDist,
+            riskAmt: qty * modeledLossPerUnit({ entry, stop: sl, feePct: cfg.feePct, slippagePct: cfg.slippagePct + (cfg.spreadPct ?? 0) / 2 }),
+            trailAtr: sig.trailAtr, exitChannel: sig.exitChannel, exitTrigger: sig.exitTrigger, best: entry,
           };
         }
       }
@@ -69,6 +75,11 @@ export function backtestPortfolio(series, cfg) {
         else if (L ? k.o >= p.tp : k.o <= p.tp) close(s, k, k.o, 'TP (gap)');
         else if (L ? k.l <= p.sl : k.h >= p.sl) close(s, k, p.sl, p.trailAtr && (L ? p.sl > p.entry : p.sl < p.entry) ? 'TRAIL' : 'SL');
         else if (L ? k.h >= p.tp : k.l <= p.tp) close(s, k, p.tp, 'TP');
+        if (pos[s]?.exitChannel) {
+          const ex10 = channelExitAt(x, i, pos[s].side);
+          if (ex10) pendingExit[s] = 'EXIT10 (10-candle)';
+          pos[s].exitTrigger = pos[s].side === 'long' ? x.dc10.lower[i] : x.dc10.upper[i];
+        }
         // Chandelier trailing stop: moves only in the trade's favour, used from the NEXT bar.
         if (pos[s]?.trailAtr && Number.isFinite(x.atr[i])) pos[s].sl = trailStop(pos[s], k.h, k.l, x.atr[i]);
       }
@@ -80,7 +91,8 @@ export function backtestPortfolio(series, cfg) {
       if (i === undefined || pos[s] || pending[s] || i >= series[s].length - 1) continue;
       if (openCount() >= cfg.maxOpen) break;
       if (t < pauseUntil) break;
-      const gate = checkDay(day, cfg, equity, series[s][i].closeT);
+      const openRiskNow = totalOpenRisk([...Object.values(pos), ...Object.values(pending).map((g) => ({ entry: series[s][i].c, sl: series[s][i].c - (g.side === 'long' ? 1 : -1) * g.stopDist, qty: 0, riskAmt: (equity * cfg.riskPct) / 100 }))], { feePct: cfg.feePct });
+      const gate = checkDay(day, cfg, equity, series[s][i].closeT, Number.isFinite(openRiskNow) ? openRiskNow : Infinity);
       if (!gate.ok) break;
       const sig = signalAt(cfg.strategy, X[s], i, cfg);
       // optional outside-data filter (news / sentiment), research only
@@ -120,4 +132,28 @@ export function summarize(trades, startBalance, maxDD) {
     avgR: trades.length ? trades.reduce((s, t) => s + t.R, 0) / trades.length : 0,
     maxDDPct: maxDD === undefined ? undefined : maxDD * 100,
   };
+}
+
+// Funding cost (positive = paid). Historical events from Binance fundingRate
+// when cfg.fundingEvents[symbol] is supplied; else an explicit assumed rate
+// cfg.fundingPct8h per 8h; else 0 and the report must label it UNVERIFIED.
+export function fundingCost(cfg, symbol, pos, exitT) {
+  const dir = pos.side === 'long' ? 1 : -1;
+  const events = cfg.fundingEvents?.[symbol];
+  if (events?.length) {
+    return events.filter((e) => e.t > pos.entryT && e.t <= exitT)
+      .reduce((a, e) => a + dir * e.rate * pos.qty * pos.entry, 0);
+  }
+  if (Number.isFinite(cfg.fundingPct8h)) {
+    const periods = Math.max(0, (exitT - pos.entryT) / (8 * 3600e3));
+    return dir * (cfg.fundingPct8h / 100) * periods * pos.qty * pos.entry;
+  }
+  return 0;
+}
+export const fundingVerified = (cfg) => !!cfg.fundingEvents || Number.isFinite(cfg.fundingPct8h);
+
+// Final-6-months untouched holdout summary (judge breakout4h on this).
+export function holdoutSummary(trades, startBalance, endT) {
+  const from = endT - 182.5 * 86400e3;
+  return { from, ...summarize(trades.filter((t) => t.entryT >= from), startBalance) };
 }
