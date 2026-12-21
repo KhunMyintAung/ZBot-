@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
-import { ROOT, loadConfig, reloadEnv } from './config.js';
+import { ROOT, STATE_DIR, loadConfig, reloadEnv } from './config.js';
 import { Binance } from './binance.js';
 import { botProcess, readControl, writeControl, queueCommand, pendingCommands } from './control.js';
 import { log } from './notify.js';
@@ -9,8 +9,9 @@ import { mmkApi } from './mmk.js';
 import { teamStatus } from './team.js';
 import {
   readState, journalRows, logTail, backtestTrades, startBot as startBotWith, getLastStartError,
-  currentSettings, saveSettings as saveSettingsShared, keyStatus, saveKeys, chartData,
+  currentSettings, saveSettings as saveSettingsShared, keyStatus, saveKeys, chartData, parseCsv,
 } from './service.js';
+import { FOREX_SYMBOLS, forexPnl } from './forex.js';
 import {
   verifyPassword, newSession, validSession, endSession, sessionCookie, clearCookie, cookieToken,
   loginAllowed, loginFailed, loginOk,
@@ -24,6 +25,90 @@ const PAGE = path.join(ROOT, 'dashboard', 'index.html');
 let cfg = loadConfig();
 let ex = new Binance({ ...cfg, mode: 'paper' }); // public prices only
 let AUTH_ON = false;
+
+// ---------- Forex/Gold paper dashboard data ----------
+let forexCache = { at: 0, markets: [], errors: [] };
+let forexRefreshing = null;
+async function forexMarkets(cfg) {
+  if (!cfg.forexPaperEnabled) return { markets: [], errors: [] };
+  if (Date.now() - forexCache.at < 30000) return forexCache;
+  if (forexCache.at && !forexRefreshing) {
+    // Refresh in the background so a slow Yahoo response never stalls /api/status.
+    forexRefreshing = refreshForexMarkets(cfg).finally(() => { forexRefreshing = null; });
+    return forexCache;
+  }
+  return refreshForexMarkets(cfg);
+}
+
+async function refreshForexMarkets(cfg) {
+  const defs = FOREX_SYMBOLS.filter((d) => cfg.forexSymbols.includes(d.symbol));
+  const settled = await Promise.allSettled(defs.map(async (def) => {
+    const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(def.yahoo)}?interval=${cfg.forexInterval}&range=1d`;
+    const res = await fetch(url, { headers: { 'user-agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(8000) });
+    if (!res.ok) throw new Error(`${def.symbol} Yahoo HTTP ${res.status}`);
+    const json = await res.json();
+    const meta = json.chart?.result?.[0]?.meta;
+    const price = Number(meta?.regularMarketPrice);
+    if (!(price > 0)) throw new Error(`${def.symbol} Yahoo returned no price`);
+    return {
+      symbol: def.symbol, label: def.label, digits: def.digits, isProxy: def.symbol === 'XAUUSD',
+      price, changePct24h: Number(meta?.regularMarketChangePercent ?? NaN),
+      high24h: Number(meta?.regularMarketDayHigh ?? NaN), low24h: Number(meta?.regularMarketDayLow ?? NaN),
+      marketTime: Number(meta?.regularMarketTime ?? 0) * 1000,
+    };
+  }));
+  const markets = [], errors = [];
+  settled.forEach((r, i) => r.status === 'fulfilled' ? markets.push(r.value) : errors.push(r.reason?.message ?? `${defs[i].symbol} data error`));
+  // Keep last good prices if Yahoo has a transient outage.
+  forexCache = { at: Date.now(), markets: markets.length ? markets : forexCache.markets, errors };
+  return forexCache;
+}
+
+export async function forexDashboardData(cfg) {
+  const statePath = path.join(STATE_DIR, 'forex-paper-portfolio.json');
+  const journalPath = path.join(STATE_DIR, 'forex-journal.csv');
+  let state = null;
+  try { state = JSON.parse(fs.readFileSync(statePath, 'utf8')); } catch { /* not started yet */ }
+  let journal = [];
+  try {
+    journal = parseCsv(fs.readFileSync(journalPath, 'utf8')).map((r) => ({
+      closedAt: r.closed_at, symbol: r.symbol, side: r.side,
+      entry: Number(r.entry), exit: Number(r.exit), qty: Number(r.qty),
+      pnl: Number(r.pnl_usd), why: r.why, reason: r.reason,
+    })).filter((r) => r.symbol && Number.isFinite(r.pnl));
+  } catch { /* no closed forex trades yet */ }
+  const { markets, errors } = await forexMarkets(cfg).catch((e) => ({ markets: [], errors: [e.message] }));
+  const priceBySymbol = Object.fromEntries(markets.map((m) => [m.symbol, m.price]));
+  const positions = Object.entries(state?.positions ?? {}).map(([symbol, pos]) => {
+    const def = FOREX_SYMBOLS.find((d) => d.symbol === symbol) ?? { symbol, digits: 5 };
+    const current = priceBySymbol[symbol];
+    return {
+      symbol, label: def.label ?? symbol, digits: def.digits ?? 5, ...pos,
+      current: Number.isFinite(current) ? current : null,
+      unrealizedPnl: Number.isFinite(current) ? forexPnl(def, pos, current) : null,
+    };
+  });
+  const wins = journal.filter((r) => r.pnl > 0).length;
+  return {
+    enabled: !!cfg.forexPaperEnabled,
+    interval: cfg.forexInterval,
+    symbols: cfg.forexSymbols,
+    startBalance: cfg.forexPaperBalance,
+    dataSource: 'Yahoo Finance public data (Gold via GC futures proxy)',
+    state,
+    markets,
+    errors,
+    positions,
+    journal: {
+      totalClosed: journal.length,
+      totalPnl: journal.reduce((a, r) => a + r.pnl, 0),
+      wins,
+      losses: journal.length - wins,
+      winRatePct: journal.length ? wins / journal.length * 100 : null,
+      recent: [...journal].sort((a, b) => Date.parse(b.closedAt) - Date.parse(a.closedAt)).slice(0, 20),
+    },
+  };
+}
 
 async function status() {
   // Settings may have been changed from Telegram.
@@ -39,6 +124,7 @@ async function status() {
   } catch { /* offline: show without live prices */ }
 
   const journal = journalRows(cfg);
+  const forex = await forexDashboardData(cfg);
   const proc = botProcess();
   const heartbeatAge = state?.heartbeat ? Date.now() - state.heartbeat : null;
   return {
@@ -48,6 +134,8 @@ async function status() {
       mode: cfg.mode, market: cfg.market, symbols: cfg.symbols, interval: cfg.interval, strategy: cfg.strategy,
       riskPct: cfg.riskPct, maxOpen: cfg.maxOpen, dailyLossPct: cfg.dailyLossPct, leverage: cfg.leverage,
       maxTradesPerDay: cfg.maxTradesPerDay, startBalance: cfg.startBalance, feePct: cfg.feePct,
+      paperDataSource: cfg.paperDataSource, forexPaperEnabled: cfg.forexPaperEnabled,
+      forexPaperBalance: cfg.forexPaperBalance, forexInterval: cfg.forexInterval, forexSymbols: cfg.forexSymbols,
     },
     bot: {
       running: !!proc,
@@ -64,6 +152,7 @@ async function status() {
     state,
     prices,
     journal,
+    forex,
     log,
   };
 }

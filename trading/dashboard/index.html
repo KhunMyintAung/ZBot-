@@ -236,6 +236,72 @@ details.fold[open] > :not(summary) { animation: rise .3s ease both; }
   html { scroll-behavior: auto; }
 }
 
+
+/* ---- Agent Floor (Muse dashboard style) ---- */
+.agent-floor { overflow: hidden; background:
+  radial-gradient(90% 120% at 0% 0%, color-mix(in srgb, var(--series-1) 16%, transparent), transparent 55%),
+  radial-gradient(80% 110% at 100% 0%, color-mix(in srgb, var(--accent) 14%, transparent), transparent 55%),
+  var(--surface); }
+.agent-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+.agent-station { position: relative; min-width: 0; background: color-mix(in srgb, var(--surface-2) 88%, transparent);
+  border: 1px solid var(--border); border-radius: 14px; padding: 12px; overflow: hidden; }
+.agent-station::before { content: ''; position: absolute; inset: 0 0 auto; height: 3px; background: var(--agent, var(--accent)); }
+.agent-station .agent-name { font-weight: 750; font-size: 13.5px; margin-top: 4px; }
+.agent-station .agent-task { color: var(--text-2); font-size: 12.5px; line-height: 1.55; margin-top: 4px; overflow-wrap: anywhere; }
+.agent-station .agent-meta { color: var(--muted); font-size: 11.5px; margin-top: 7px; overflow-wrap: anywhere; }
+.agent-screen { height: 92px; border-radius: 11px; background: linear-gradient(160deg, #111827, #0b0e11); border: 1px solid #2b3139;
+  display: grid; place-items: center; position: relative; overflow: hidden; }
+:root[data-theme="light"] .agent-screen { background: linear-gradient(160deg, #eef4ff, #f8fafc); border-color: var(--border); }
+.agent-screen::after { content: ''; position: absolute; inset: auto 10px 9px; height: 3px; border-radius: 99px;
+  background: linear-gradient(90deg, transparent, var(--agent, var(--accent)), transparent); opacity: .75; }
+.robot { width: 76px; height: 76px; color: var(--agent, var(--accent)); }
+.robot .body { fill: #1e2329; stroke: currentColor; stroke-width: 3; }
+:root[data-theme="light"] .robot .body { fill: #ffffff; }
+.robot .eye { fill: currentColor; transform-origin: center; }
+.robot .mouth { stroke: currentColor; stroke-width: 3; stroke-linecap: round; fill: none; }
+.robot .arm { stroke: currentColor; stroke-width: 5; stroke-linecap: round; transform-origin: 24px 58px; }
+.robot .scan { stroke: var(--up); stroke-width: 2.5; stroke-linecap: round; opacity: .9; }
+.agent-floor.working .robot { animation: agent-bob 2.4s ease-in-out infinite; }
+.agent-floor.working .agent-station:nth-child(2) .robot { animation-delay: .25s; }
+.agent-floor.working .agent-station:nth-child(3) .robot { animation-delay: .5s; }
+.agent-floor.working .agent-station:nth-child(4) .robot { animation-delay: .75s; }
+.agent-floor.working .agent-station:nth-child(5) .robot { animation-delay: 1s; }
+.agent-floor.working .robot .eye { animation: agent-blink 3.8s infinite; }
+.agent-floor.working .robot .arm { animation: agent-type .55s ease-in-out infinite alternate; }
+.agent-floor.working .agent-screen::after { animation: agent-scan 2.2s ease-in-out infinite; }
+.agent-floor.sleeping .robot { opacity: .48; filter: grayscale(.5); }
+.agent-floor.alert .agent-station { border-color: color-mix(in srgb, var(--critical) 55%, var(--border)); }
+.agent-floor.alert .agent-screen::after { background: var(--critical); }
+@keyframes agent-bob { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
+@keyframes agent-blink { 0%,92%,100% { transform: scaleY(1); } 95% { transform: scaleY(.12); } }
+@keyframes agent-type { from { transform: rotate(-4deg); } to { transform: rotate(7deg); } }
+@keyframes agent-scan { 0%,100% { transform: translateX(-18px); opacity: .35; } 50% { transform: translateX(18px); opacity: .95; } }
+.agent-feed { margin-top: 12px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; }
+.agent-feed h3 { font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin-bottom: 6px; }
+.agent-feed ul { list-style: none; margin: 0; padding: 0; font: 12px/1.55 ui-monospace, Consolas, monospace; color: var(--text-2); }
+.agent-feed li { padding: 3px 0; border-top: 1px dashed var(--grid); overflow-wrap: anywhere; }
+.agent-feed li:first-child { border-top: 0; }
+
+/* ---- Forex/Gold ---- */
+.fx-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; }
+.fx-stat, .fx-market { background: var(--surface-2); border: 1px solid var(--border); border-radius: 12px; padding: 12px; min-width: 0; }
+.fx-stat .k, .fx-market .k { color: var(--muted); font-size: 12px; }
+.fx-stat .v { font-size: 20px; font-weight: 750; margin-top: 2px; white-space: nowrap; }
+.fx-stat .s, .fx-market .s { color: var(--muted); font-size: 12px; margin-top: 2px; overflow-wrap: anywhere; }
+.fx-markets { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
+.fx-market .sym { font-weight: 750; font-size: 13px; }
+.fx-market .price { font-size: 18px; font-weight: 750; margin-top: 3px; white-space: nowrap; }
+.fx-error { border: 1px solid color-mix(in srgb, var(--warning) 55%, transparent); color: var(--warning);
+  border-radius: 10px; padding: 9px 11px; font-size: 12.5px; margin-bottom: 12px; }
+@media (max-width: 1000px) { .agent-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } .fx-markets { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 640px) {
+  .agent-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .agent-station:last-child { grid-column: span 2; }
+  .fx-summary { grid-template-columns: 1fr 1fr; }
+  .fx-markets { grid-template-columns: 1fr 1fr; }
+  .fx-market:last-child { grid-column: span 2; }
+}
+
 /* ---- phone ---- */
 .tabbar { display: none; }
 @media (max-width: 900px) {
@@ -295,7 +361,7 @@ details.fold[open] > :not(summary) { animation: rise .3s ease both; }
   <div class="bar-in">
     <h1 class="brand"><svg class="logo" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="200 160 624 690"><rect x="200" y="160" width="624" height="690" rx="120" fill="#0b0e11"/> <g transform="translate(0 0) scale(1)"> <line x1="512" y1="300" x2="512" y2="222" stroke="#fcd535" stroke-width="30" stroke-linecap="round"/> <circle cx="512" cy="200" r="34" fill="#fcd535"/> <rect x="226" y="438" width="34" height="150" rx="17" fill="#fcd535"/> <rect x="764" y="438" width="34" height="150" rx="17" fill="#fcd535"/> <rect x="270" y="300" width="484" height="430" rx="110" fill="#181a20" stroke="#fcd535" stroke-width="30"/> <g stroke-linecap="round" stroke-linejoin="round" fill="none"> <polyline points="356,410 640,410 366,624 532,624" stroke="#fcd535" stroke-width="58"/> <line x1="532" y1="624" x2="636" y2="520" stroke="#0ecb81" stroke-width="52"/> <polygon points="690,466 676,580 576,480" fill="#0ecb81" stroke="#0ecb81" stroke-width="18"/> </g> <rect x="352" y="772" width="22" height="58" rx="6" fill="#f6465d"/> <rect x="402" y="760" width="22" height="70" rx="6" fill="#0ecb81"/> <rect x="452" y="782" width="22" height="48" rx="6" fill="#f6465d"/> <rect x="502" y="746" width="22" height="84" rx="6" fill="#0ecb81"/> <rect x="552" y="734" width="22" height="96" rx="6" fill="#0ecb81"/> <rect x="602" y="756" width="22" height="74" rx="6" fill="#f6465d"/> <rect x="652" y="720" width="22" height="110" rx="6" fill="#0ecb81"/> </g></svg><span>zBOT Trader</span></h1>
     <nav class="nav" aria-label="Sections">
-      <a href="#secControl">Home</a><a href="#secTeam">Team</a><a href="#secCoins">Coins</a><a href="#secSignal">Chart</a><a href="#secEquity">Results</a><a href="#secTrades">Trades</a><a href="#secSettings">Settings</a><a href="#secGuide">လမ်းညွှန်</a>
+      <a href="#secControl">Home</a><a href="#secAgents">Agents</a><a href="#secTeam">Team</a><a href="#secCoins">Coins</a><a href="#secForex">Forex</a><a href="#secSignal">Chart</a><a href="#secEquity">Results</a><a href="#secTrades">Trades</a><a href="#secSettings">Settings</a><a href="#secGuide">လမ်းညွှန်</a>
     </nav>
     <span class="spacer"></span>
     <span class="pill" id="alive"><span class="dot"></span><span>…</span></span>
@@ -331,6 +397,14 @@ details.fold[open] > :not(summary) { animation: rise .3s ease both; }
     </div>
   </section>
 
+
+  <section class="card agent-floor" id="secAgents">
+    <div class="head"><div><h2>Agent Floor</h2><p class="hint">Agent တွေ Crypto + Forex/Gold ကို တကယ် analyze လုပ်နေတဲ့ အခြေအနေ · <span id="agentAt">–</span></p></div>
+    <span class="pill" id="agentMode">Loading…</span></div>
+    <div class="agent-grid" id="agentGrid"><div class="empty">Loading…</div></div>
+    <div class="agent-feed"><h3>Latest analysis</h3><ul id="agentFeed"><li>Loading…</li></ul></div>
+  </section>
+
   <section class="card" id="secTeam">
     <div class="head"><div><h2>👥 zBOT Team</h2><p class="hint">Bot ရဲ့ အပိုင်းတစ်ခုစီက <b>အခု တကယ်</b> ဘာလုပ်နေလဲ (Log, State ဖိုင်တွေကနေ တိုက်ရိုက်) · <span id="teamAt">–</span></p></div></div>
     <div class="team" id="team"><div class="empty">Loading…</div></div>
@@ -339,6 +413,13 @@ details.fold[open] > :not(summary) { animation: rise .3s ease both; }
   <section class="card" id="secCoins">
     <div class="head"><div><h2>Coins</h2><p class="hint">ဈေးနှုန်းက Binance အစစ်ကနေ ၅ စက္ကန့်တစ်ခါ Update လုပ်ပါတယ်</p></div></div>
     <div class="tablewrap" id="coins"></div>
+  </section>
+
+
+  <section class="card" id="secForex">
+    <div class="head"><div><h2>Forex / Gold Paper</h2><p class="hint" id="fxHint">Yahoo Finance public data · Gold က GC futures proxy</p></div>
+    <span class="pill" id="fxMode">–</span></div>
+    <div id="fxBody"><div class="empty">Loading…</div></div>
   </section>
 
   <section class="card" id="secSignal">
@@ -435,9 +516,9 @@ details.fold[open] > :not(summary) { animation: rise .3s ease both; }
 
 <nav class="tabbar" aria-label="Sections">
   <a href="#secControl"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/></svg>Home</a>
-  <a href="#secCoins"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/></svg>Coins</a>
+  <a href="#secAgents"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="8" width="14" height="11" rx="3"/><path d="M12 8V4M8 4h8"/><circle cx="9" cy="13" r=".5" fill="currentColor"/><circle cx="15" cy="13" r=".5" fill="currentColor"/><path d="M9 17h6"/></svg>Agents</a>
   <a href="#secSignal"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3v18M17 3v18"/><rect x="5" y="7" width="4" height="8"/><rect x="15" y="9" width="4" height="7"/></svg>Chart</a>
-  <a href="#secTrades"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>Trades</a>
+  <a href="#secForex"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.7 3.8 9S14.5 18.4 12 21c-2.5-2.6-3.8-5.7-3.8-9S9.5 5.6 12 3z"/></svg>Forex</a>
   <a href="#secSettings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>Settings</a>
 </nav>
 
@@ -612,11 +693,123 @@ function render() {
       <td class="num ${pnlCls(r.R)}">${fmt(r.R)}R</td><td>${esc(r.exit_reason)}</td><td style="color:var(--text-2)">${esc(r.entry_reason)}</td></tr>`).join('')
   }</tbody></table>` : `<div class="empty">Trade မပိတ်ရသေးပါ။ ${c.interval} Candle ပိတ်တိုင်း Signal စစ်နေပါတယ်။ အပေါ်က Signal chart မှာ ဘယ်ချိန် ဝင်မလဲ ကြည့်ပါ။</div>`;
 
+  renderAgentFloor();
+  renderForex();
+
   // log
   const logEl = $('log');
   const atBottom = logEl.scrollTop + logEl.clientHeight >= logEl.scrollHeight - 4;
   logEl.textContent = S.log.length ? S.log.join('\n') : 'Log မရှိသေးပါ';
   if (atBottom) logEl.scrollTop = logEl.scrollHeight;
+}
+
+
+// ---------- Agent Floor + Forex/Gold ----------
+function robotSvg() {
+  return `<svg class="robot" viewBox="0 0 100 100" aria-hidden="true">
+    <line x1="50" y1="18" x2="50" y2="8" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>
+    <circle cx="50" cy="7" r="4" fill="currentColor"/>
+    <rect class="body" x="24" y="20" width="52" height="46" rx="14"/>
+    <circle class="eye" cx="40" cy="40" r="4"/><circle class="eye" cx="60" cy="40" r="4"/>
+    <path class="mouth" d="M40 54h20"/>
+    <path class="arm" d="M25 58 L12 72"/><path d="M75 58 L88 72" stroke="currentColor" stroke-width="5" stroke-linecap="round"/>
+    <rect x="34" y="72" width="32" height="7" rx="3.5" fill="currentColor" opacity=".85"/>
+    <path class="scan" d="M30 84h40"/>
+  </svg>`;
+}
+function ageText(ms) {
+  if (!Number.isFinite(ms)) return 'heartbeat မသိပါ';
+  const sec = Math.max(0, Math.round(ms / 1000));
+  return sec < 60 ? `${sec}s ago` : `${Math.round(sec / 60)}m ago`;
+}
+function renderAgentFloor() {
+  const c = S.config, fx = S.forex ?? {}, B = S.bot;
+  const cryptoPos = Object.keys(S.state?.positions ?? {}).length;
+  const fxPos = fx.positions?.length ?? Object.keys(fx.state?.positions ?? {}).length;
+  const totalPos = cryptoPos + fxPos;
+  const day = S.state?.day ?? {}, fxDay = fx.state?.day ?? {};
+  const halted = !!(day.halted || fxDay.halted);
+  const stale = B.running && Number.isFinite(B.heartbeatAge) && B.heartbeatAge > 8 * 60 * 1000;
+  const hasError = !!(B.lastStartError || B.netRetry || fx.errors?.length);
+  const mode = !B.running ? 'sleeping' : (stale || halted || hasError) ? 'alert' : 'working';
+  const floor = $('secAgents');
+  floor.className = 'card agent-floor ' + mode;
+  $('agentMode').textContent = mode === 'working' ? 'Agents working' : mode === 'sleeping' ? 'Agents sleeping' : 'Needs attention';
+  $('agentAt').textContent = 'heartbeat ' + ageText(B.heartbeatAge);
+  const latest = [...(S.log ?? [])].reverse();
+  const latestAnalysis = latest.find((l) => /analyze .*decision=/.test(l)) ?? latest[0] ?? 'Log မရှိသေးပါ';
+  const latestForex = latest.find((l) => l.includes('FOREX') && l.includes('analyze')) ?? 'Forex analysis စောင့်နေပါတယ်';
+  const priceCount = Object.keys(S.prices ?? {}).length;
+  const agents = [
+    ['Market Scanner', '#3f82f5', B.running ? `Crypto ${c.symbols.map(coin).join('/')} နဲ့ Forex/Gold ဈေးတွေ စောင့်ကြည့်နေပါတယ်။` : 'Bot ရပ်ထားလို့ market scan နားထားပါတယ်။', `Crypto prices ${priceCount}/${c.symbols.length} · Forex markets ${fx.markets?.length ?? 0}/${fx.symbols?.length ?? 0}`],
+    ['Strategy Agent', '#fcd535', B.running ? `${c.interval} ${c.strategy} signal ကို candle ပိတ်တိုင်း စစ်နေပါတယ်။` : 'Strategy analysis နားထားပါတယ်။', latestAnalysis.replace(/^\[[^\]]+\]\s*/, '')],
+    ['Risk Manager', '#0ecb81', halted ? 'Daily loss halt ထိထားလို့ trade အသစ် ပိတ်ထားပါတယ်။' : `Risk ${c.riskPct}%/trade · daily stop ${c.dailyLossPct}% ကို စောင့်ကြည့်နေပါတယ်။`, `Crypto today ${day.trades ?? 0}/${c.maxTradesPerDay} · Forex today ${fxDay.trades ?? 0}/${c.maxTradesPerDay}`],
+    ['Paper Executor', '#d6338f', totalPos ? `Open paper position ${totalPos} ခု ထိန်းနေပါတယ်။` : 'Signal တွေ့ရင် paper position ဖွင့်ဖို့ စောင့်နေပါတယ်။', `Crypto open ${cryptoPos} · Forex/Gold open ${fxPos}`],
+    ['Reporter', '#8b5cf6', B.running ? 'Heartbeat, journal နဲ့ analysis log ကို မှတ်တမ်းတင်နေပါတယ်။' : 'Report နားထားပါတယ်။ Bot ပြန်စရင် ဆက်မှတ်ပါမယ်။', `Heartbeat ${ageText(B.heartbeatAge)} · ${latestForex.replace(/^\[[^\]]+\]\s*/, '')}`],
+  ];
+  $('agentGrid').innerHTML = agents.map(([name, color, task, meta]) => `
+    <article class="agent-station" style="--agent:${color}">
+      <div class="agent-screen">${robotSvg()}</div>
+      <div class="agent-name">${esc(name)}</div>
+      <div class="agent-task">${esc(task)}</div>
+      <div class="agent-meta">${esc(meta)}</div>
+    </article>`).join('');
+  const feed = (S.log ?? []).filter((l) => /analyze .*decision=|opened|closed|data error|Bot စတင်/.test(l)).slice(-8).reverse();
+  $('agentFeed').innerHTML = feed.length
+    ? feed.map((l) => `<li>${esc(l)}</li>`).join('')
+    : '<li>Analysis log မရှိသေးပါ။</li>';
+}
+function fxPrice(v, digits = 5) {
+  return Number.isFinite(v) ? v.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits }) : '–';
+}
+function renderForex() {
+  const fx = S.forex ?? {};
+  const pnlCls = (v) => v > 0 ? 'up' : v < 0 ? 'down' : '';
+  $('fxMode').textContent = fx.enabled ? `${fx.interval} · PAPER` : 'Disabled';
+  $('fxHint').textContent = fx.dataSource ?? 'Yahoo Finance public data · Gold က GC futures proxy';
+  if (!fx.enabled) {
+    $('fxBody').innerHTML = '<div class="empty">Forex/Gold paper trading ပိတ်ထားပါတယ်။ Server .env မှာ FOREX_PAPER_ENABLED=true ထားမှ ဖွင့်ပါမယ်။</div>';
+    return;
+  }
+  const st = fx.state, day = st?.day ?? {};
+  const equity = Number.isFinite(st?.paperEquity) ? st.paperEquity : fx.startBalance;
+  const unreal = (fx.positions ?? []).reduce((a, p) => a + (Number.isFinite(p.unrealizedPnl) ? p.unrealizedPnl : 0), 0);
+  const totalPnl = equity + unreal - fx.startBalance;
+  const j = fx.journal ?? { totalClosed: 0, totalPnl: 0, wins: 0, losses: 0, recent: [] };
+  const markets = fx.markets ?? [];
+  const marketCards = (fx.symbols ?? []).map((symbol) => {
+    const m = markets.find((x) => x.symbol === symbol);
+    const label = symbol === 'XAUUSD' ? 'Gold (GC proxy)' : symbol;
+    if (!m) return `<div class="fx-market"><div class="sym">${esc(label)}</div><div class="price">–</div><div class="s">Yahoo price မရသေးပါ</div></div>`;
+    return `<div class="fx-market"><div class="sym">${esc(m.label)}</div><div class="price">${fxPrice(m.price, m.digits)}</div>
+      <div class="s"><span class="${pnlCls(m.changePct24h)}">${Number.isFinite(m.changePct24h) ? money(m.changePct24h) + '%' : '–'}</span> 24h${m.isProxy ? ' · GC proxy' : ''}</div></div>`;
+  }).join('');
+  const posRows = (fx.positions ?? []).map((p) => `<tr>
+    <td><b>${esc(p.label ?? p.symbol)}</b></td>
+    <td><span class="side ${esc(p.side)}">${p.side === 'long' ? '▲ LONG' : '▼ SHORT'}</span></td>
+    <td class="num">${fxPrice(p.entry, p.digits)}</td><td class="num">${fxPrice(p.current, p.digits)}</td>
+    <td class="num">${fxPrice(p.sl, p.digits)}</td><td class="num">${fxPrice(p.tp, p.digits)}</td>
+    <td class="num">${fmt(p.qty, 4)}</td><td class="num ${pnlCls(p.unrealizedPnl)}">${Number.isFinite(p.unrealizedPnl) ? money(p.unrealizedPnl) : '–'}</td></tr>`).join('');
+  const recentRows = (j.recent ?? []).map((r) => `<tr>
+    <td>${r.closedAt ? dt(Date.parse(r.closedAt)) : '–'}</td><td><b>${esc(r.symbol)}</b></td>
+    <td><span class="side ${esc(r.side)}">${r.side === 'long' ? '▲ LONG' : '▼ SHORT'}</span></td>
+    <td class="num">${priceFmt(r.entry)}</td><td class="num">${priceFmt(r.exit)}</td>
+    <td class="num ${pnlCls(r.pnl)}">${money(r.pnl)}</td><td>${esc(r.why ?? '')}</td></tr>`).join('');
+  $('fxBody').innerHTML = `
+    ${fx.errors?.length ? `<div class="fx-error">Forex data သတိပေးချက်: ${esc(fx.errors.join(' · '))}</div>` : ''}
+    <div class="fx-summary">
+      <div class="fx-stat"><div class="k">Forex equity</div><div class="v">${fmt(equity + unreal)} USD</div><div class="s ${pnlCls(totalPnl)}">${money(totalPnl)} (${money(totalPnl / fx.startBalance * 100)}%)</div></div>
+      <div class="fx-stat"><div class="k">Open positions</div><div class="v">${fx.positions?.length ?? 0}</div><div class="s">${fx.positions?.length ? fx.positions.map((p) => esc(p.symbol)).join(', ') : 'Signal စောင့်နေပါတယ်'}</div></div>
+      <div class="fx-stat"><div class="k">Today</div><div class="v">${day.halted ? 'Stopped' : 'Trading'}</div><div class="s">${day.trades ?? 0} trades today</div></div>
+      <div class="fx-stat"><div class="k">Closed journal</div><div class="v ${pnlCls(j.totalPnl)}">${money(j.totalPnl)} USD</div><div class="s">${j.totalClosed} closed · ${j.wins}W/${j.losses}L${Number.isFinite(j.winRatePct) ? ' · ' + fmt(j.winRatePct, 0) + '% win' : ''}</div></div>
+    </div>
+    <div class="fx-markets">${marketCards}</div>
+    <h3 style="font-size:14px;margin:4px 0 8px">Open Forex/Gold positions</h3>
+    ${posRows ? `<div class="tablewrap"><table><thead><tr><th>Symbol</th><th>Side</th><th class="num">Entry</th><th class="num">Current</th><th class="num">SL</th><th class="num">TP</th><th class="num">Qty</th><th class="num">Unrealized</th></tr></thead><tbody>${posRows}</tbody></table></div>`
+      : '<div class="empty">Forex/Gold open position မရှိသေးပါ။ 5m candle ပိတ်တိုင်း signal စစ်နေပါတယ်။</div>'}
+    <h3 style="font-size:14px;margin:16px 0 8px">Recent closed Forex/Gold trades</h3>
+    ${recentRows ? `<div class="tablewrap"><table><thead><tr><th>Closed</th><th>Symbol</th><th>Side</th><th class="num">Entry</th><th class="num">Exit</th><th class="num">P&L USD</th><th>Exit</th></tr></thead><tbody>${recentRows}</tbody></table></div>`
+      : '<div class="empty">Forex/Gold closed trade မရှိသေးပါ။</div>'}`;
 }
 
 // ---------- charts (plain SVG) ----------

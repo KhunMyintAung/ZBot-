@@ -28,6 +28,7 @@ const { writeJsonAtomic } = await import('../src/persistence.js');
 const { acquireLock, queueCommand, pendingCommands, processCommands, recoverCommands, commandDir } = await import('../src/control.js');
 const { placeExits, modifyPosition, manualClose, managePosition, preflightAccount, recordClose } = await import('../src/bot.js');
 const { FOREX_SYMBOLS, forexPnl, forexQty, normalizeYahooCandles } = await import('../src/forex.js');
+const { forexDashboardData } = await import('../src/dashboard.js');
 
 after(() => fs.rmSync(TEST_ROOT, { recursive: true, force: true }));
 
@@ -448,4 +449,27 @@ test('Forex paper helpers normalize Yahoo bars and size/convert PnL in USD', () 
   const sized = forexQty(eur, 1000, 0.5, 1.10, 0.005);
   assert.equal(sized.riskAmt, 5);
   assert.equal(sized.qty, 1000);
+});
+
+
+test('dashboard Forex data parses paper state/journal without network when disabled', async () => {
+  fs.mkdirSync(STATE_DIR, { recursive: true });
+  fs.writeFileSync(path.join(STATE_DIR, 'forex-paper-portfolio.json'), JSON.stringify({
+    positions: { EURUSD: { side: 'long', entry: 1.1, qty: 1000, sl: 1.09, tp: 1.12 } },
+    day: { key: '2026-12-21', startEquity: 1000, trades: 1, halted: false },
+    paperEquity: 1005, heartbeat: 123,
+  }));
+  fs.writeFileSync(path.join(STATE_DIR, 'forex-journal.csv'),
+    'closed_at,symbol,side,entry,exit,qty,pnl_usd,why,reason\n' +
+    '2026-12-21T00:00:00.000Z,EURUSD,long,1.1,1.105,1000,5.0000,TP,"test"\n');
+  const data = await forexDashboardData({
+    forexPaperEnabled: false, forexInterval: '5m', forexPaperBalance: 1000,
+    forexSymbols: ['EURUSD', 'GBPUSD', 'USDJPY', 'AUDUSD', 'XAUUSD'],
+  });
+  assert.equal(data.enabled, false);
+  assert.equal(data.positions.length, 1);
+  assert.equal(data.positions[0].current, null);
+  assert.equal(data.journal.totalClosed, 1);
+  assert.equal(data.journal.totalPnl, 5);
+  assert.equal(data.journal.winRatePct, 100);
 });
