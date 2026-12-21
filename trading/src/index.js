@@ -14,6 +14,7 @@ zBOT Trader (Binance Spot + Futures, one or many coins)
   node src/index.js compare   [same flags]   run every strategy on the same coins
   node src/index.js check     read-only API/account/protection preflight (MODE=testnet or live)
   node src/index.js bot       run the bot on all SYMBOLS (MODE from .env: paper | testnet | live)
+  node src/index.js forex     run one Forex/Gold paper tick (MODE=paper, Yahoo public data)
   node src/index.js dashboard open http://localhost:8787 to watch and control the bot
   node src/index.js set-password   set the dashboard login password (needed on a VPS)
   node src/index.js agent     Telegram AI agent (needs TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, ANTHROPIC_API_KEY)
@@ -197,6 +198,10 @@ async function main() {
     }
     const eq = await ex.equity(coins);
     console.log(`OK. ${cfg.mode} ${cfg.market} preflight passed. Equity ≈ ${eq.toFixed(2)} ${coins[0].rules.quote}`);
+  } else if (cmd === 'forex') {
+    if (cfg.mode !== 'paper') throw new Error('Forex paper trading is only available with MODE=paper');
+    const { runForexPaperTick } = await import('./forex.js');
+    console.log(JSON.stringify(await runForexPaperTick(cfg), null, 2));
   } else if (cmd === 'bot') {
     await runBot(cfg);
   } else if (cmd === 'agent') {

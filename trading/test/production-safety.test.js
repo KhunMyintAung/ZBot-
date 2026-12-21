@@ -15,6 +15,7 @@ for (const key of [
   'MODE', 'MARKET', 'SYMBOLS', 'SYMBOL', 'INTERVAL', 'STRATEGY', 'RISK_PCT',
   'MAX_OPEN_POSITIONS', 'LEVERAGE', 'MARGIN_TYPE', 'POLL_SECONDS',
   'BINANCE_API_KEY', 'BINANCE_API_SECRET', 'TELEGRAM_BOT_TOKEN', 'TELEGRAM_CHAT_ID',
+  'FOREX_PAPER_ENABLED', 'FOREX_PAPER_BALANCE', 'FOREX_INTERVAL', 'FOREX_SYMBOLS',
 ]) delete process.env[key];
 
 const { loadConfig, STATE_DIR, DATA_DIR, ENV_FILE } = await import('../src/config.js');
@@ -26,6 +27,7 @@ const {
 const { writeJsonAtomic } = await import('../src/persistence.js');
 const { acquireLock, queueCommand, pendingCommands, processCommands, recoverCommands, commandDir } = await import('../src/control.js');
 const { placeExits, modifyPosition, manualClose, managePosition, preflightAccount, recordClose } = await import('../src/bot.js');
+const { FOREX_SYMBOLS, forexPnl, forexQty, normalizeYahooCandles } = await import('../src/forex.js');
 
 after(() => fs.rmSync(TEST_ROOT, { recursive: true, force: true }));
 
@@ -53,6 +55,10 @@ test('configuration accepts defaults and rejects invalid safety limits', () => {
   assert.equal(cfg.mode, 'paper');
   assert.equal(cfg.marginType, 'isolated');
   assert.equal(cfg.requireIpRestrict, true);
+  assert.equal(cfg.paperDataSource, 'live');
+  assert.equal(loadConfig({ 'paper-data-source': 'testnet' }).paperDataSource, 'testnet');
+  assert.throws(() => loadConfig({ mode: 'live', 'paper-data-source': 'testnet' }), /only valid with MODE=paper/);
+  assert.throws(() => loadConfig({ 'paper-data-source': 'mirror' }), /PAPER_DATA_SOURCE/);
   assert.throws(() => loadConfig({ interval: '7m' }), /INTERVAL/);
   assert.throws(() => loadConfig({ strategy: 'not-a-strategy' }), /STRATEGY/);
   assert.throws(() => loadConfig({ risk: 3 }), /RISK_PCT/);
@@ -60,6 +66,15 @@ test('configuration accepts defaults and rejects invalid safety limits', () => {
   assert.throws(() => loadConfig({ leverage: 2.5 }), /LEVERAGE/);
   assert.throws(() => loadConfig({ 'margin-type': 'portfolio' }), /MARGIN_TYPE/);
   assert.throws(() => loadConfig({ 'trend-exit': 'unknown' }), /TREND_EXIT/);
+  assert.equal(cfg.forexPaperEnabled, false);
+  assert.deepEqual(cfg.forexSymbols, ['EURUSD', 'GBPUSD', 'USDJPY', 'AUDUSD', 'XAUUSD']);
+  process.env.FOREX_PAPER_ENABLED = 'true';
+  try {
+    assert.equal(loadConfig({}).forexPaperEnabled, true);
+    assert.throws(() => loadConfig({ mode: 'live' }), /FOREX_PAPER_ENABLED is only valid with MODE=paper/);
+  } finally { delete process.env.FOREX_PAPER_ENABLED; }
+  assert.throws(() => loadConfig({ 'forex-interval': '3m' }), /FOREX_INTERVAL/);
+  assert.throws(() => loadConfig({ 'forex-symbols': 'EURUSD,US30' }), /FOREX_SYMBOLS/);
 });
 
 test('malformed numeric environment values fail fast', () => {
@@ -415,4 +430,22 @@ test('recordClose journaling is idempotent across crash recovery', async () => {
   await recordClose(cfg, state, () => {}, pos.closing);
   const second = fs.readFileSync(journalFile, 'utf8');
   assert.equal(second.match(/zbclose:/g).length, 1);
+});
+
+
+test('Forex paper helpers normalize Yahoo bars and size/convert PnL in USD', () => {
+  const result = {
+    timestamp: [300, 360, 600, 900],
+    indicators: { quote: [{ open: [1, 1.1, 1.2, 1.3], high: [1.2, 1.2, 1.3, 1.4], low: [0.9, 1.0, 1.1, 1.2], close: [1.1, 1.15, 1.25, 1.35], volume: [1, 2, 3, 4] }] },
+  };
+  const candles = normalizeYahooCandles(result, '5m', 900_000);
+  assert.deepEqual(candles.map((c) => c.t), [300_000, 600_000]);
+  assert.equal(candles[0].c, 1.15); // irregular same-bucket bar replaces the earlier one
+  const eur = FOREX_SYMBOLS.find((d) => d.symbol === 'EURUSD');
+  const jpy = FOREX_SYMBOLS.find((d) => d.symbol === 'USDJPY');
+  assert.ok(Math.abs(forexPnl(eur, { side: 'long', entry: 1.10, qty: 10000 }, 1.11) - 100) < 1e-9);
+  assert.ok(Math.abs(forexPnl(jpy, { side: 'long', entry: 160, qty: 16000 }, 161) - (16000 / 161)) < 1e-9);
+  const sized = forexQty(eur, 1000, 0.5, 1.10, 0.005);
+  assert.equal(sized.riskAmt, 5);
+  assert.equal(sized.qty, 1000);
 });

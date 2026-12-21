@@ -6,6 +6,7 @@ import { Binance, floorTo, roundTo } from './binance.js';
 import { prepare, signalAt } from './strategies.js';
 import { positionSize, maxNotional, checkDay } from './risk.js';
 import { log, alert, alertButtons, journal, groupSignal, groupPhoto, alertPhoto } from './notify.js';
+import { runForexPaperTick } from './forex.js';
 import { openMm, closeMm, reasonMm, whyMm, sideMm, sideIcon, priceStr, startMm } from './plain.js';
 import { trailStop } from './backtest.js';
 import { fngNow, sentimentBlock } from './fa.js';
@@ -518,6 +519,10 @@ export async function runBot(cfg) {
       await runCommands();
       if (stopping) break;
       await tick(cfg, ex, rules, state, save);
+      if (cfg.forexPaperEnabled) {
+        try { await runForexPaperTick(cfg); }
+        catch (e) { log(`FOREX tick failed: ${e.message}`); }
+      }
       if (netDown) {
         await alert(cfg, `✅ Internet ပြန်ရပါပြီ (${Math.round((Date.now() - netDownSince) / 60000)} မိနစ် ပြတ်ခဲ့)။ Bot ပုံမှန် ပြန်အလုပ်လုပ်နေပါပြီ။`);
         netDown = 0;
@@ -628,12 +633,18 @@ export async function tick(cfg, ex, rules, state, save) {
     log(`${s} bar ${new Date(last.t).toISOString()} close=${last.c} equity=${equity.toFixed(2)} open=${open}/${cfg.maxOpen}`
       + (state.positions[s] ? ' (in position)' : ''));
 
+    const i = candles.length - 1;
+    const sig = state.positions[s] ? null : signalAt(cfg.strategy, x, i, c);
+    const fmt = (v, d = 2) => Number.isFinite(v) ? v.toFixed(d) : 'n/a';
+    const trend = last.c > x.ema200[i] ? 'above EMA200' : last.c < x.ema200[i] ? 'below EMA200' : 'at EMA200';
+    const emaCross = x.ema20[i] > x.ema50[i] ? 'EMA20>EMA50' : x.ema20[i] < x.ema50[i] ? 'EMA20<EMA50' : 'EMA20=EMA50';
+    log(`${s} analyze ${cfg.interval} ${cfg.strategy}: close=${last.c} ${trend} ${emaCross} RSI=${fmt(x.rsi[i], 1)} ADX=${fmt(x.adx[i], 1)} ATR=${fmt(x.atr[i], 4)} decision=${state.positions[s] ? 'manage position' : sig ? `signal ${sig.side} (${sig.reason})` : 'no signal, wait'}`);
+
     if (state.positions[s]?.trailAtr) await moveTrail(c, ex, rules[s], state, save, last, x.atr.at(-1));
     if (state.positions[s]) continue;
     const entryGate = checkDay(state.day, cfg, equity, Date.now());
     if (!entryGate.ok) { log(`${s} no new trades: ${entryGate.reason}`); continue; }
     if (readControl().paused) { log(`${s} paused from dashboard: no new trades`); continue; }
-    const sig = signalAt(cfg.strategy, x, candles.length - 1, c);
     if (sig && open >= cfg.maxOpen) {
       log(`${s} signal ${sig.side} skipped: ${open}/${cfg.maxOpen} positions open`);
       await skipAlert(c, sig, last, `Trade ${cfg.maxOpen} ခု ပြည့်နေလို့ (တစ်ခု ပိတ်ပြီးမှ ဝင်လို့ရမယ်)`, false);
