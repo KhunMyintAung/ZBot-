@@ -317,3 +317,7 @@ BTCUSDT/ETHUSDT/SOLUSDT/BNBUSDT USDⓈ-M perpetuals, 4H candles only, `MODE=pape
 formula-injection escaping). Old `journal.csv` / `forex-journal.csv` remain readable.
 Forex swap is UNVERIFIED (Yahoo Finance has no broker swap); crypto funding is shown from the
 public endpoint when available, otherwise UNVERIFIED.
+
+## 📣 Telegram + Binance Square signal format
+
+READY signal ရမှပဲ တိုတိုပို့ပါတယ်။ WATCH/NO_TRADE ဆို မပို့ပါ။ Telegram မှာ Premium dark/gold ပုံပါ signal card + caption၊ Binance Square မှာ အဲဒီစာကိုပဲ mirror တင်ပါတယ်။ Entry / SL / TP1 / TP2 (သို့မဟုတ် 10-candle exit trigger) / ဘာကြောင့်ဝင် / အမြတ်ရနိုင်ခြေ % scenario (အာမခံမဟုတ်) / Risk 0.5% / Leverage 1x / Paper only ပါပါတယ်။ Binance Square trending/news ကို https://www.binance.com/en/square မှာ ဖတ်ပြီး စစ်ပါတယ်။ Square key (`BINANCE_SQUARE_API_KEY`) က publish-only ဖြစ်ပြီး server `.env` မှာပဲ ထားရပါမယ်။ Muse↔Grok mailbox က `/opt/zbot/agent-mailbox/` ဖြစ်ပြီး TinyFish က သတင်းရှာ/ဖတ်၊ OpenRouter က Telegram agent brain၊ Grok က သတင်း/signal၊ Muse က risk စစ်ပါတယ်။ စည်းကမ်းအပြည့်အစုံကို [`SKILL.md`](SKILL.md) မှာ ကြည့်ပါ။
