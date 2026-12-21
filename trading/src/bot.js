@@ -628,12 +628,18 @@ export async function tick(cfg, ex, rules, state, save) {
     log(`${s} bar ${new Date(last.t).toISOString()} close=${last.c} equity=${equity.toFixed(2)} open=${open}/${cfg.maxOpen}`
       + (state.positions[s] ? ' (in position)' : ''));
 
+    const i = candles.length - 1;
+    const sig = state.positions[s] ? null : signalAt(cfg.strategy, x, i, c);
+    const fmt = (v, d = 2) => Number.isFinite(v) ? v.toFixed(d) : 'n/a';
+    const trend = last.c > x.ema200[i] ? 'above EMA200' : last.c < x.ema200[i] ? 'below EMA200' : 'at EMA200';
+    const emaCross = x.ema20[i] > x.ema50[i] ? 'EMA20>EMA50' : x.ema20[i] < x.ema50[i] ? 'EMA20<EMA50' : 'EMA20=EMA50';
+    log(`${s} analyze ${cfg.interval} ${cfg.strategy}: close=${last.c} ${trend} ${emaCross} RSI=${fmt(x.rsi[i], 1)} ADX=${fmt(x.adx[i], 1)} ATR=${fmt(x.atr[i], 4)} decision=${state.positions[s] ? 'manage position' : sig ? `signal ${sig.side} (${sig.reason})` : 'no signal, wait'}`);
+
     if (state.positions[s]?.trailAtr) await moveTrail(c, ex, rules[s], state, save, last, x.atr.at(-1));
     if (state.positions[s]) continue;
     const entryGate = checkDay(state.day, cfg, equity, Date.now());
     if (!entryGate.ok) { log(`${s} no new trades: ${entryGate.reason}`); continue; }
     if (readControl().paused) { log(`${s} paused from dashboard: no new trades`); continue; }
-    const sig = signalAt(cfg.strategy, x, candles.length - 1, c);
     if (sig && open >= cfg.maxOpen) {
       log(`${s} signal ${sig.side} skipped: ${open}/${cfg.maxOpen} positions open`);
       await skipAlert(c, sig, last, `Trade ${cfg.maxOpen} ခု ပြည့်နေလို့ (တစ်ခု ပိတ်ပြီးမှ ဝင်လို့ရမယ်)`, false);
