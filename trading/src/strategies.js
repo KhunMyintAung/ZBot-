@@ -10,7 +10,7 @@ export function prepare(candles) {
     o, h, l, c,
     ema20: I.ema(c, 20), ema50: I.ema(c, 50), ema150: I.ema(c, 150), ema200: I.ema(c, 200),
     atr: I.atr(h, l, c, 14), rsi: I.rsi(c, 14), adx: I.adx(h, l, c, 14),
-    bb: I.bollinger(c, 20, 2), dc: I.donchian(h, l, 20), dc55: I.donchian(h, l, 55),
+    bb: I.bollinger(c, 20, 2), dc: I.donchian(h, l, 20), dc10: I.donchian(h, l, 10), dc55: I.donchian(h, l, 55),
     piv: pivots(h, l, 3),
   };
 }
@@ -155,6 +155,18 @@ const STRATS = {
     return null;
   },
 
+  // Bot 4H Breakout (paper only): closed 4H close beyond prior-20 Donchian
+  // channel (signal candle excluded by donchian()), enter next candle open,
+  // SL 2xATR(14) at signal close, no fixed TP: 10-candle channel exit.
+  breakout4h(x, i) {
+    const { dc, dc10, c, atr } = x;
+    if (!ok(dc.upper[i], dc.lower[i], dc10.upper[i], dc10.lower[i], atr[i]) || !(atr[i] > 0)) return null;
+    const base = { stopDist: 2 * atr[i], tpDist: 100 * atr[i], exitChannel: 10, atr: atr[i] };
+    if (c[i] > dc.upper[i]) return { side: 'long', ...base, exitTrigger: dc10.lower[i], reason: '4H close above prior-20 high (Donchian breakout)' };
+    if (c[i] < dc.lower[i]) return { side: 'short', ...base, exitTrigger: dc10.upper[i], reason: '4H close below prior-20 low (Donchian breakdown)' };
+    return null;
+  },
+
   // F: trend signal first, chart pattern second.
   combo(x, i, cfg) { return STRATS.trend(x, i, cfg) ?? STRATS.pattern(x, i, cfg); },
 
@@ -217,7 +229,7 @@ export const STRATEGY_NAMES = Object.keys(STRATS);
 export function signalAt(name, x, i, cfg) {
   const fn = STRATS[name];
   if (!fn) throw new Error(`Unknown strategy "${name}". Use one of: ${STRATEGY_NAMES.join(', ')}`);
-  if (i < WARMUP) return null;
+  if (i < (name === 'breakout4h' ? 21 : WARMUP)) return null;
   const s = fn(x, i, cfg);
   if (!s) return null;
   if (s.side === 'short' && !cfg.allowShort) return null; // spot = long only
@@ -226,7 +238,19 @@ export function signalAt(name, x, i, cfg) {
   if (s.stopDist < x.atr[i]) return null;
   // Skip trades where round-trip fees would eat more than 15% of the risk.
   if (cfg.feePct && (2 * cfg.feePct / 100) * x.c[i] > 0.15 * s.stopDist) return null;
+  if (s.exitChannel) return s; // channel exit, no fixed TP to rate
   const need = s.meanrev ? cfg.minRRMeanrev : cfg.minRR;
   if (s.tpDist / s.stopDist < need) return null;
   return s;
 }
+
+// 10-candle channel exit for breakout4h: evaluated on closed bar i against
+// the prior 10 candles (bar i excluded); caller exits at next candle open.
+export function channelExitAt(x, i, side) {
+  const dc = x.dc10;
+  if (!dc || !Number.isFinite(x.c[i])) return null;
+  if (side === 'long' && Number.isFinite(dc.lower[i]) && x.c[i] < dc.lower[i]) return { trigger: dc.lower[i], why: 'EXIT10' };
+  if (side === 'short' && Number.isFinite(dc.upper[i]) && x.c[i] > dc.upper[i]) return { trigger: dc.upper[i], why: 'EXIT10' };
+  return null;
+}
+export const channelTrigger = (x, i, side) => (side === 'long' ? x.dc10?.lower[i] : x.dc10?.upper[i]);

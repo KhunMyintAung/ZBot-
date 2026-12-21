@@ -117,11 +117,15 @@ async function status() {
   if (next.market !== cfg.market) ex = new Binance({ ...next, mode: 'paper' });
   cfg = next;
   const state = readState(cfg);
-  const log = logTail(40);
-  let prices = {};
+  const log = logTail(30);
+  let prices = {}, markets = [];
   try {
-    prices = Object.fromEntries(await Promise.all(cfg.symbols.map(async (s) => [s, await ex.price(s)])));
-  } catch { /* offline: show without live prices */ }
+    markets = await Promise.all(cfg.symbols.map((s) => ex.ticker24h(s)));
+    prices = Object.fromEntries(markets.map((m) => [m.symbol, m.price]));
+  } catch {
+    try { prices = Object.fromEntries(await Promise.all(cfg.symbols.map(async (s) => [s, await ex.price(s)]))); } catch { /* offline */ }
+    markets = cfg.symbols.map((symbol) => ({ symbol, price: prices[symbol] ?? null, changePct24h: null, high24h: null, low24h: null }));
+  }
 
   const journal = journalRows(cfg);
   const forex = await forexDashboardData(cfg);
@@ -151,6 +155,7 @@ async function status() {
     pending: pendingCommands({ includeProcessing: true }).map((c) => ({ type: c.type, symbol: c.symbol, at: c.at, status: c.status, attempts: c.attempts ?? 0, nextAttemptAt: c.nextAttemptAt ?? null, expiresAt: c.expiresAt ?? null })),
     state,
     prices,
+    markets,
     journal,
     forex,
     log,

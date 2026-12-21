@@ -1,9 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { STATE_DIR } from './config.js';
-import { prepare, signalAt } from './strategies.js';
+import { prepare, signalAt, channelExitAt, channelTrigger } from './strategies.js';
 import { writeJsonAtomic } from './persistence.js';
 import { log, alert } from './notify.js';
+import { checkDay, candidateRiskBudget, totalOpenRisk, modeledLossPerUnit, leverageCeiling } from './risk.js';
+import { signalSummaryMm, closeMm, fmtNum } from './plain.js';
 
 const INTERVAL_SECONDS = { '5m': 300, '15m': 900, '1h': 3600 };
 
@@ -18,11 +20,6 @@ export const FOREX_SYMBOLS = [
 const stateFile = path.join(STATE_DIR, 'forex-paper-portfolio.json');
 const journalFile = path.join(STATE_DIR, 'forex-journal.csv');
 
-function dayKey(now = Date.now()) {
-  return new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Asia/Rangoon', year: 'numeric', month: '2-digit', day: '2-digit',
-  }).format(new Date(now));
-}
 
 function loadState(startEquity) {
   const state = fs.existsSync(stateFile)
@@ -102,35 +99,39 @@ async function closePosition(cfg, state, save, def, price, why) {
     closedAt: new Date().toISOString(), symbol: def.symbol, side: pos.side,
     entry: pos.entry, exit, qty: pos.qty, pnl, why, reason: pos.reason,
   });
-  await alert(cfg, `FOREX ${def.symbol} closed ${pos.side} entry=${pos.entry} exit=${exit.toFixed(def.digits)} pnl=${pnl >= 0 ? '+' : ''}${pnl.toFixed(2)} USD why=${why} equity=${state.paperEquity.toFixed(2)}`);
+  await alert(cfg, 'FOREX/Gold paper · swap UNVERIFIED (Yahoo, broker မဟုတ်)\n' + closeMm({
+    mode: 'paper', symbol: def.symbol, side: pos.side, entry: pos.entry, exit, pnl, why,
+    sl: pos.sl, tp: pos.exitChannel ? null : pos.tp, exitTrigger: pos.exitChannel ? pos.exitTrigger : null,
+  }) + `\nEquity: ${state.paperEquity.toFixed(2)} USD`);
   return { symbol: def.symbol, side: pos.side, entry: pos.entry, exit, pnl, why };
 }
 
-export function forexQty(def, equity, riskPct, entry, stopDist) {
-  const riskAmt = equity * riskPct / 100;
-  let qty = (riskAmt * conversion(def, entry)) / stopDist;
+// Size by modeled loss (stop + spread) within the given risk budget and the
+// configured leverage ceiling (default 1x, was a hard-coded 10x).
+export function forexQty(def, equity, riskPct, entry, stopDist, { budget = null, leverage = 1 } = {}) {
+  const riskAmt = budget ?? (equity * Math.min(riskPct, 1)) / 100;
+  const perUnit = stopDist + def.spread;
+  let qty = (riskAmt * conversion(def, entry)) / perUnit;
+  const capUsd = equity * leverageCeiling({ leverage }) * 0.95;
   const notionalUsd = (qty * entry) / conversion(def, entry);
-  const maxNotional = equity * 10;
-  if (notionalUsd > maxNotional) qty *= maxNotional / notionalUsd;
-  return { qty, riskAmt };
+  if (notionalUsd > capUsd) qty *= capUsd / notionalUsd;
+  const actualRisk = (qty * perUnit) / conversion(def, entry);
+  return { qty, riskAmt: actualRisk };
 }
 
 export async function runForexPaperTick(cfg = {}) {
   if (cfg.mode && cfg.mode !== 'paper') throw new Error('Forex paper trading is only available with MODE=paper');
   const startEquity = cfg.forexPaperBalance ?? 1000;
   const interval = cfg.forexInterval ?? '5m';
-  const strategy = cfg.strategy ?? 'combo';
+  const strategy = cfg.forexStrategy ?? 'combo'; // crypto STRATEGY=breakout4h must not leak into Forex 5m
   const riskPct = cfg.riskPct ?? 0.5;
   const maxOpen = cfg.maxOpen ?? 4;
   const maxTradesDay = cfg.maxTradesPerDay ?? 5;
-  const dailyLossPct = cfg.dailyLossPct ?? 3;
+  const dailyLossPct = Math.min(cfg.dailyLossPct ?? 2, 2);
   const symbols = cfg.forexSymbols?.length ? FOREX_SYMBOLS.filter((d) => cfg.forexSymbols.includes(d.symbol)) : FOREX_SYMBOLS;
   const state = loadState(startEquity);
   const save = () => writeJsonAtomic(stateFile, state);
-  const today = dayKey();
-  if (state.day.key !== today) {
-    state.day = { key: today, startEquity: state.paperEquity, trades: 0, halted: false };
-  }
+  checkDay(state.day, { dailyLossPct, maxTradesPerDay: maxTradesDay }, state.paperEquity, Date.now());
   const markets = [];
   const errors = [];
   for (const def of symbols) {
@@ -145,15 +146,15 @@ export async function runForexPaperTick(cfg = {}) {
     const long = pos.side === 'long';
     if (long ? market.price <= pos.sl : market.price >= pos.sl) {
       closed.push(await closePosition(cfg, state, save, market, market.price, pos.trailAtr && (long ? pos.sl > pos.entry : pos.sl < pos.entry) ? 'TRAIL' : 'SL'));
-    } else if (long ? market.price >= pos.tp : market.price <= pos.tp) {
+    } else if (!pos.exitChannel && (long ? market.price >= pos.tp : market.price <= pos.tp)) {
       closed.push(await closePosition(cfg, state, save, market, market.price, 'TP'));
     }
   }
 
-  const dayPnlPct = state.day.startEquity > 0
-    ? ((state.paperEquity - state.day.startEquity) / state.day.startEquity) * 100
-    : 0;
-  if (dayPnlPct <= -dailyLossPct) state.day.halted = true;
+  const fxOpenRisk = () => totalOpenRisk(Object.values(state.positions), {
+    toAccount: (v) => v, // stored riskAmt is already USD
+  });
+  checkDay(state.day, { dailyLossPct, maxTradesPerDay: maxTradesDay }, state.paperEquity, Date.now(), fxOpenRisk());
 
   for (const market of markets) {
     const last = market.candles.at(-1);
@@ -169,11 +170,16 @@ export async function runForexPaperTick(cfg = {}) {
       minRRMeanrev: 1.0,
       trend: cfg.trend ?? { slAtr: 1.5, tpAtr: 3, adxMin: 0, slope: false, exit: 'trail', trailAtr: 3 },
     });
-    const fmt = (v, d = 2) => Number.isFinite(v) ? v.toFixed(d) : 'n/a';
+    const fmt = fmtNum;
     const trend = last.c > x.ema200[i] ? 'above EMA200' : last.c < x.ema200[i] ? 'below EMA200' : 'at EMA200';
     const emaCross = x.ema20[i] > x.ema50[i] ? 'EMA20>EMA50' : x.ema20[i] < x.ema50[i] ? 'EMA20<EMA50' : 'EMA20=EMA50';
     log(`FOREX ${market.symbol} analyze ${interval} ${strategy}: close=${last.c.toFixed(market.digits)} ${trend} ${emaCross} RSI=${fmt(x.rsi[i], 1)} ADX=${fmt(x.adx[i], 1)} ATR=${fmt(x.atr[i], market.digits)} decision=${pos ? 'manage position' : sig ? `signal ${sig.side} (${sig.reason})` : 'no signal, wait'}`);
 
+    if (pos?.exitChannel) {
+      pos.exitTrigger = channelTrigger(x, i, pos.side);
+      if (channelExitAt(x, i, pos.side)) closed.push(await closePosition(cfg, state, save, market, market.price, 'EXIT10'));
+      continue;
+    }
     if (pos?.trailAtr) {
       const atr = x.atr[i];
       if (Number.isFinite(atr)) {
@@ -187,13 +193,29 @@ export async function runForexPaperTick(cfg = {}) {
       continue;
     }
     if (pos || !sig) continue;
-    if (state.day.halted) { log(`FOREX ${market.symbol} signal ${sig.side} skipped: daily loss halt`); continue; }
-    if (state.day.trades >= maxTradesDay) { log(`FOREX ${market.symbol} signal ${sig.side} skipped: max ${maxTradesDay} trades/day`); continue; }
-    if (Object.keys(state.positions).length >= maxOpen) { log(`FOREX ${market.symbol} signal ${sig.side} skipped: ${maxOpen} positions open`); continue; }
-
     const dir = sig.side === 'long' ? 1 : -1;
     const entry = market.price + dir * market.spread / 2;
-    const { qty, riskAmt } = forexQty(market, state.paperEquity, riskPct, entry, sig.stopDist);
+    const sl = entry - dir * sig.stopDist;
+    const blocked = state.day.halted ? 'UTC daily loss halt (2%)'
+      : state.day.trades >= maxTradesDay ? `max ${maxTradesDay} trades/UTC day`
+      : Object.keys(state.positions).length >= maxOpen ? `${maxOpen} positions open` : null;
+    const budget = blocked ? 0 : candidateRiskBudget({
+      equity: state.paperEquity, riskPct: Math.min(riskPct, strategy === 'breakout4h' ? 0.5 : riskPct),
+      openRisk: fxOpenRisk(), day: state.day, dailyLossPct,
+    });
+    if (blocked || !(budget > 0)) {
+      const why = blocked ?? 'risk budget exhausted (total open 2% / UTC daily 2%)';
+      log(`FOREX ${market.symbol} signal ${sig.side} skipped: ${why}`);
+      await alert(cfg, 'FOREX/Gold paper\n' + signalSummaryMm({
+        status: 'WATCH', symbol: market.symbol, side: sig.side, entry, sl,
+        tps: sig.exitTrigger != null ? [] : [[sig.trailAtr ? 'TP1 (modeled, trailing)' : 'TP1', entry + dir * Math.min(sig.tpDist, 3 * sig.stopDist)]],
+        exitTrigger: sig.exitTrigger ?? null, trailing: !!sig.trailAtr,
+        reason: sig.reason, blocker: why, funding: 'swap UNVERIFIED (Yahoo Finance, broker swap မရှိ)',
+      }));
+      continue;
+    }
+    const { qty, riskAmt } = forexQty(market, state.paperEquity, riskPct, entry, sig.stopDist, { budget, leverage: cfg.leverage ?? 1 });
+    if (!(qty > 0)) { log(`FOREX ${market.symbol} signal skipped: size 0 under leverage/risk cap`); continue; }
     const position = {
       symbol: market.symbol,
       side: sig.side,
@@ -202,6 +224,7 @@ export async function runForexPaperTick(cfg = {}) {
       sl: entry - dir * sig.stopDist,
       tp: entry + dir * sig.tpDist,
       trailAtr: sig.trailAtr ?? null,
+      exitChannel: sig.exitChannel ?? null, exitTrigger: sig.exitTrigger ?? null,
       riskAmt,
       reason: sig.reason,
       openedAt: Date.now(),
@@ -210,7 +233,12 @@ export async function runForexPaperTick(cfg = {}) {
     state.positions[market.symbol] = position;
     state.day.trades += 1;
     save();
-    await alert(cfg, `FOREX ${market.symbol} opened ${sig.side} entry=${entry.toFixed(market.digits)} qty=${qty.toFixed(4)} SL=${position.sl.toFixed(market.digits)} TP=${position.tp.toFixed(market.digits)} risk=${riskAmt.toFixed(2)} USD reason=${sig.reason}`);
+    await alert(cfg, 'FOREX/Gold paper ဖွင့်ပြီ\n' + signalSummaryMm({
+      status: 'READY (paper)', symbol: market.symbol, side: sig.side, entry, sl: position.sl,
+      tps: sig.exitTrigger != null ? [] : [[sig.trailAtr ? 'TP1 (modeled, trailing)' : 'TP1', entry + dir * Math.min(sig.tpDist, 3 * sig.stopDist)]],
+      exitTrigger: sig.exitTrigger ?? null, trailing: !!sig.trailAtr, reason: sig.reason,
+      funding: 'swap UNVERIFIED (Yahoo Finance, broker swap မရှိ)',
+    }) + `\nQty ${qty.toFixed(4)} · modeled risk ${riskAmt.toFixed(2)} USD`);
   }
 
   state.heartbeat = Date.now();

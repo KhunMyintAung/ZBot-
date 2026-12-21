@@ -63,10 +63,10 @@ export function loadConfig(flags = {}) {
     strategy: String(flags.strategy ?? str('STRATEGY', 'regime')).toLowerCase(),
     days: Number(flags.days ?? num('BACKTEST_DAYS', 730)),
 
-    riskPct: Number(flags.risk ?? num('RISK_PCT', 1)),
-    dailyLossPct: num('DAILY_LOSS_PCT', 3),
+    riskPct: Number(flags.risk ?? num('RISK_PCT', 0.5)), // Skill v1.1 default 0.50%, max 1%
+    dailyLossPct: num('DAILY_LOSS_PCT', 2), // UTC daily halt, max 2%
     maxTradesPerDay: num('MAX_TRADES_PER_DAY', 5),
-    leverage: Number(flags.leverage ?? num('LEVERAGE', 3)),
+    leverage: Number(flags.leverage ?? num('LEVERAGE', 1)), // default 1x; explicit LEVERAGE is the authorized ceiling
     // Futures margin is per symbol on Binance. Isolated is the safe default: one
     // position cannot consume the whole account as cross-margin collateral.
     marginType: String(flags['margin-type'] ?? str('MARGIN_TYPE', 'isolated')).toLowerCase(),
@@ -106,10 +106,13 @@ export function loadConfig(flags = {}) {
     forexPaperEnabled: bool('FOREX_PAPER_ENABLED', false),
     forexPaperBalance: num('FOREX_PAPER_BALANCE', 1000),
     forexInterval: String(flags['forex-interval'] ?? str('FOREX_INTERVAL', '5m')),
+    forexStrategy: String(flags['forex-strategy'] ?? str('FOREX_STRATEGY', 'combo')),
     forexSymbols: String(flags['forex-symbols'] ?? str('FOREX_SYMBOLS', 'EURUSD,GBPUSD,USDJPY,AUDUSD,XAUUSD'))
       .toUpperCase().split(',').map((x) => x.trim()).filter(Boolean),
     feePct: num('FEE_PCT', market === 'spot' ? 0.1 : 0.05),
     slippagePct: num('SLIPPAGE_PCT', 0.02),
+    spreadPct: num('SPREAD_PCT', 0.01), // modeled half-spread cost in backtest/paper sizing
+    fundingPct8h: num('FUNDING_PCT_8H', NaN), // NaN = unverified; set to model assumed funding
     pollSeconds: num('POLL_SECONDS', 20),
 
     apiKey: str('BINANCE_API_KEY', ''),
@@ -133,8 +136,8 @@ function validate(c) {
   if (!['spot', 'futures'].includes(c.market)) errs.push('MARKET must be spot or futures');
   if (!VALID_INTERVALS.has(c.interval)) errs.push(`INTERVAL must be one of: ${[...VALID_INTERVALS].join(', ')}`);
   if (!STRATEGY_NAMES.includes(c.strategy)) errs.push(`STRATEGY must be one of: ${STRATEGY_NAMES.join(', ')}`);
-  if (!(c.riskPct > 0 && c.riskPct <= 2)) errs.push('RISK_PCT must be between 0 and 2');
-  if (!(c.dailyLossPct > 0 && c.dailyLossPct <= 10)) errs.push('DAILY_LOSS_PCT must be between 0 and 10');
+  if (!(c.riskPct > 0 && c.riskPct <= 1)) errs.push('RISK_PCT must be > 0 and <= 1 (Skill v1.1 per-setup max; default 0.5)');
+  if (!(c.dailyLossPct > 0 && c.dailyLossPct <= 2)) errs.push('DAILY_LOSS_PCT must be > 0 and <= 2 (Skill v1.1 UTC daily halt; set existing 3 to 2 before restart)');
   if (c.market === 'futures' && !(Number.isInteger(c.leverage) && c.leverage >= 1 && c.leverage <= 10)) errs.push('LEVERAGE must be an integer from 1 to 10 (the bot refuses more)');
   if (!['isolated', 'crossed'].includes(c.marginType)) errs.push('MARGIN_TYPE must be isolated or crossed');
   if (!c.symbols.length) errs.push('SYMBOLS is empty');
@@ -150,16 +153,20 @@ function validate(c) {
   if (c.forexPaperEnabled && c.mode !== 'paper') errs.push('FOREX_PAPER_ENABLED is only valid with MODE=paper');
   if (!(Number.isFinite(c.forexPaperBalance) && c.forexPaperBalance > 0)) errs.push('FOREX_PAPER_BALANCE must be a positive number');
   if (!['5m', '15m', '1h'].includes(c.forexInterval)) errs.push('FOREX_INTERVAL must be 5m, 15m or 1h');
+  if (!STRATEGY_NAMES.includes(c.forexStrategy) || c.forexStrategy === 'breakout4h') errs.push('FOREX_STRATEGY must be a non-breakout4h strategy (default combo); breakout4h is crypto 4H paper only');
   const forexSupported = new Set(['EURUSD', 'GBPUSD', 'USDJPY', 'AUDUSD', 'XAUUSD']);
   if (!c.forexSymbols.length || c.forexSymbols.some((x) => !forexSupported.has(x))) errs.push('FOREX_SYMBOLS must be a comma list of EURUSD, GBPUSD, USDJPY, AUDUSD, XAUUSD');
   if (new Set(c.forexSymbols).size !== c.forexSymbols.length) errs.push('FOREX_SYMBOLS contains duplicates');
-  if (!(Number.isFinite(c.feePct) && c.feePct >= 0 && Number.isFinite(c.slippagePct) && c.slippagePct >= 0)) errs.push('FEE_PCT and SLIPPAGE_PCT must be non-negative numbers');
+  if (!(Number.isFinite(c.feePct) && c.feePct >= 0 && Number.isFinite(c.slippagePct) && c.slippagePct >= 0 && Number.isFinite(c.spreadPct) && c.spreadPct >= 0)) errs.push('FEE_PCT, SLIPPAGE_PCT and SPREAD_PCT must be non-negative numbers');
+  if (c.strategy === 'breakout4h' && c.mode !== 'paper') errs.push('STRATEGY=breakout4h is paper-only (Bot 4H Breakout); MODE must be paper');
+  if (c.strategy === 'breakout4h' && c.interval !== '4h') errs.push('STRATEGY=breakout4h requires INTERVAL=4h');
+  if (c.strategy === 'breakout4h' && c.market !== 'futures') errs.push('STRATEGY=breakout4h requires MARKET=futures (USD-M perpetuals)');
   if (!(Number.isFinite(c.minRR) && c.minRR > 0 && Number.isFinite(c.minRRMeanrev) && c.minRRMeanrev > 0)) errs.push('MIN_RR values must be positive numbers');
   if (!['trail', 'fixed'].includes(c.trend.exit)) errs.push('TREND_EXIT must be trail or fixed');
   if (!(Number.isFinite(c.trend.trailAtr) && c.trend.trailAtr > 0 && Number.isFinite(c.trend.slAtr) && c.trend.slAtr > 0 && Number.isFinite(c.trend.tpAtr) && c.trend.tpAtr > 0)) errs.push('Trend ATR multipliers must be positive finite numbers');
   if (!(Number.isFinite(c.trend.adxMin) && c.trend.adxMin >= 0 && c.trend.adxMin <= 100)) errs.push('TREND_ADX_MIN must be between 0 and 100');
   if (!['bias', 'any'].includes(c.pattern.mode)) errs.push('PATTERN_MODE must be bias or any');
-  if (c.riskPct * Math.min(c.maxOpen, c.symbols.length) > 4)
-    errs.push(`RISK_PCT x open positions = ${c.riskPct * Math.min(c.maxOpen, c.symbols.length)}% at risk at once. Keep it <= 4% (lower RISK_PCT or MAX_OPEN_POSITIONS)`);
+  // Total open risk (2% cap) is enforced at sizing time in risk.js, so a
+  // larger MAX_OPEN_POSITIONS simply sizes later candidates smaller/blocked.
   if (errs.length) throw new Error('Config error:\n  - ' + errs.join('\n  - '));
 }

@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import Anthropic from '@anthropic-ai/sdk';
 import { STATE_DIR } from '../config.js';
-import { dayKey } from '../risk.js';
+import { mmtDayKey as dayKey } from '../risk.js';
 import { log } from '../notify.js';
 import { TOOL_DEFS, runTool } from './tools.js';
 import { TINYFISH_TOOL_DEFS, tinyfishOn } from './tinyfish.js';

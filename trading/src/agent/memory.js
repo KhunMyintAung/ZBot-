@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { STATE_DIR } from '../config.js';
-import { dayKey } from '../risk.js';
+import { mmtDayKey as dayKey } from '../risk.js';
 import { journalRows } from '../service.js';
 import { reloadEnv, loadConfig } from '../config.js';
 

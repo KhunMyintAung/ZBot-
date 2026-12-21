@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import Anthropic from '@anthropic-ai/sdk';
 import { STATE_DIR, reloadEnv } from '../config.js';
-import { dayKey } from '../risk.js';
+import { mmtDayKey as dayKey } from '../risk.js';
 import { log } from '../notify.js';
 import { readControl, writeControl } from '../control.js';
 import { Telegram } from './telegram.js';

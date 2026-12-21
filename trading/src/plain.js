@@ -7,6 +7,30 @@ export const sideIcon = (side) => (String(side).toLowerCase() === 'long' ? '🟢
 export const n = (v, d = 2) => (v === null || v === undefined || !Number.isFinite(+v) ? '-'
   : Math.abs(v) >= 1000 ? (+v).toLocaleString('en-US', { maximumFractionDigits: 0 }) : String(+(+v).toFixed(d)));
 export const priceStr = (v) => (!Number.isFinite(+v) ? '-' : +v >= 1000 ? (+v).toLocaleString('en-US', { maximumFractionDigits: 1 }) : String(+(+v).toPrecision(6)));
+export const fmtNum = (v, d = 2) => (Number.isFinite(v) ? v.toFixed(d) : 'n/a');
+export const mmtTime = (t = Date.now()) => new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Rangoon',day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(t)) + ' MMT';
+export const DISCLAIMER_MM = '⚠️ ဒါက assessment ပဲ ဖြစ်ပါတယ်၊ အမြတ်အာမခံချက် မဟုတ်သလို ဝင်ဖို့ ညွှန်ကြားချက်လည်း မဟုတ်ပါ။';
+// One shared Skill v1.1 signal summary: status/side, Entry, SL/invalidation,
+// TP1 or explicit exit trigger, reason/blocker, MMT time, disclaimer.
+export function signalSummaryMm({status='READY',symbol,side,entry,sl,tps=[],exitTrigger=null,trailing=false,reason='',blocker='',at=Date.now(),funding=''}) {
+  const L=String(side).toLowerCase()==='long';
+  const tpLines = exitTrigger!=null
+    ? [`🎯 10-candle exit trigger (fixed TP မဟုတ်): ${priceStr(exitTrigger)} — 10-candle exit: closed candle က ဒီအဆင့်ကို ${L?'အောက်':'အပေါ်'} ဖြတ်ပိတ်ရင် နောက် candle open မှာ ထွက်မယ်`]
+    : tps.length ? tps.map(([l,v])=>`🎯 ${l}: ${priceStr(v)} (${pctFrom(v,entry)})`)
+    : [`🎯 TP1: fixed TP မရှိ${trailing?' — trailing stop နဲ့ အမြတ်ကာမယ်':''}`];
+  return [
+    `${status} · ${coinOf(symbol)} ${sideMm(side)}`,
+    `📍 Entry: ${priceStr(entry)}`,
+    `🛑 Stop Loss / invalidation: ${priceStr(sl)} (${pctFrom(sl,entry)})`,
+    ...tpLines,
+    trailing&&exitTrigger==null?'ℹ️ Trailing stop: ဈေးအမြတ်ဘက်ရွေ့ရင် SL လိုက်ရွေ့မယ်၊ SL ကို ဘယ်တော့မှ မချဲ့ပါ။':null,
+    reason?`❓ အကြောင်း: ${reasonMm(reason)}`:null,
+    blocker?`🚫 Blocker: ${blocker}`:null,
+    funding?`💱 Funding/swap: ${funding}`:null,
+    `🕐 ${mmtTime(at)}`,
+    DISCLAIMER_MM,
+  ].filter(Boolean).join('\n');
+}
 const pctFrom = (v, base) => `${((v - base) / base) * 100 >= 0 ? '+' : ''}${(((v - base) / base) * 100).toFixed(2)}%`;
 
 const PATTERNS = [
@@ -73,40 +97,48 @@ export function startMm(cfg) {
     `📊 ${TF[cfg.interval] ?? cfg.interval} Chart · နည်း: ${STRAT[cfg.strategy] ?? cfg.strategy}`,
     `🛡️ Trade တစ်ခု ရှုံးရင် ငွေရဲ့ ${cfg.riskPct}% ပဲ ရှုံးမယ်`,
     `📂 တစ်ပြိုင်နက် အများဆုံး ${cfg.maxOpen} Trade`,
-    `⛔ တစ်ရက် ${cfg.dailyLossPct}% ရှုံးရင် အဲဒီနေ့ ရပ်မယ်`,
+    `⛔ UTC တစ်ရက် ${cfg.dailyLossPct}% ရှုံးရင် အဲဒီ UTC နေ့ ရပ်မယ် (total open risk ≤ 2%)`,
     ...(cfg.market === 'futures' ? [`⚙️ Leverage ${cfg.leverage}x`] : []),
   ].join('\n');
 }
 const modeMm = (m) => (m === 'live' ? '💰 ငွေအစစ်' : m === 'testnet' ? '🧪 Testnet (စမ်းသပ်)' : '🧪 စမ်းသပ်ငွေ (Paper – ငွေအစစ် မဟုတ်)');
 
 // Owner alert when a position opens.
-export function openMm({ mode, symbol, side, entry, sl, tps, trailing, qty, riskAmt, riskPct, reason }) {
+export function openMm({ mode, symbol, side, entry, sl, tps, trailing, qty, riskAmt, riskPct, reason, exitTrigger = null, funding = '' }) {
   const coin = coinOf(symbol);
   return [
     `${sideIcon(side)} Position အသစ် ဖွင့်ပြီ – ${coin} ${sideMm(side)}`,
     '',
     `📍 ဝင်ဈေး: ${priceStr(entry)}`,
     `🛑 ရှုံးရင်ထွက်ဈေး (Stop-loss): ${priceStr(sl)} (${pctFrom(sl, entry)})`,
-    ...tps.map(([l, v]) => `🎯 အမြတ်ယူဈေး ${l.replace('TP', '')}: ${priceStr(v)} (${pctFrom(v, entry)})`),
+    ...(exitTrigger != null
+      ? [`🎯 10-candle exit trigger (fixed TP မဟုတ်): ${priceStr(exitTrigger)} — 10-candle exit trigger`]
+      : tps.map(([l, v]) => `🎯 အမြတ်ယူဈေး ${l.replace('TP', '')}: ${priceStr(v)} (${pctFrom(v, entry)})`)),
     trailing ? 'ℹ️ Bot က အမြတ်ယူဈေး ပုံသေ မထားပါ။ ဈေးအမြတ်ဘက် ရွေ့တာနဲ့ Stop-loss ကို နောက်ကလိုက်ရွှေ့ပြီး အမြတ် ကာထားမယ်။' : null,
+    funding ? `💱 Funding/swap: ${funding}` : null,
     '',
     `📦 ပမာဏ: ${n(qty, 4)} ${coin} (≈ ${n(qty * entry)} USDT တန်ဖိုး)`,
     `💸 Stop-loss ထိရင် ရှုံးမှာ: ≈ ${n(riskAmt)} USDT${riskPct ? ` (Account ရဲ့ ${riskPct}%)` : ''}`,
     `❓ ဘာကြောင့် ဝင်တာလဲ: ${reasonMm(reason)}`,
+    `🕐 ${mmtTime()}`,
+    DISCLAIMER_MM,
     '',
     modeMm(mode),
   ].filter((x) => x !== null).join('\n');
 }
 
 // Owner alert when a position closes.
-export function closeMm({ mode, symbol, side, entry, exit, pnl, why }) {
+export function closeMm({ mode, symbol, side, entry, exit, pnl, why, sl = null, tp = null, exitTrigger = null }) {
   const coin = coinOf(symbol);
   const win = pnl >= 0;
   return [
     `${win ? '✅ အမြတ်နဲ့' : '❌ အရှုံးနဲ့'} ပိတ်ပြီ – ${coin} ${sideMm(side)}`,
     '',
     `ဘာကြောင့် ပိတ်လဲ: ${whyMm(why)}`,
-    `ဝင်ဈေး ${priceStr(entry)} → ထွက်ဈေး ${priceStr(exit)}`,
+    `📍 Entry: ${priceStr(entry)} → Exit: ${priceStr(exit)}`,
+    sl != null ? `🛑 Stop Loss: ${priceStr(sl)}` : null,
+    exitTrigger != null ? `🎯 10-candle exit trigger: ${priceStr(exitTrigger)} (10-candle exit)` : tp != null ? `🎯 TP1: ${priceStr(tp)}` : null,
+    `🕐 ${mmtTime()}`,
     `${win ? '💰 အမြတ်' : '💸 အရှုံး'}: ${win ? '+' : ''}${n(pnl)} USDT`,
     '',
     modeMm(mode),
