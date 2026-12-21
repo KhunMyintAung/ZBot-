@@ -15,7 +15,7 @@ npm ci
 npm test
 ```
 
-`npm test` က Binance ကို မဆက်သွယ်ဘဲ safety logic ကို offline စမ်းသပ်ပါတယ်။
+`npm test` က Binance ကို မဆက်သွယ်ဘဲ safety logic ကို offline စမ်းသပ်ပါတယ်။ Test တွေက production `state/`, `data/` နဲ့ `.env` ကို မထိဘဲ temporary directory သီးသန့်သုံးပါတယ်။
 
 ## အဆင့် ၁ — Backtest (API key မလို)
 
@@ -51,11 +51,15 @@ node src/index.js bot
 
 **ဤ code ကို live account ပေါ်တွင် validate မလုပ်ရသေးပါ။** Testnet မှာ entry, partial fill, SL/TP trigger, restart/reconciliation နဲ့ exchange/network failure အခြေအနေတွေကို ကိုယ်တိုင် အပြည့်စုံစမ်းပြီးမှ ဆုံးဖြတ်ပါ။ Live အမြတ် သို့မဟုတ် အရင်းအနှီးကာကွယ်မှုကို အာမမခံပါ။
 
-Hardening မှာ daily risk limit ကို manual entry အပါအဝင် စစ်ခြင်း၊ state ကို atomic/permission ကန့်သတ်ပြီး သိမ်းခြင်း၊ Futures One-way/Hedge Mode နဲ့ state/position မကိုက်လျှင် စမလုပ်ခြင်း၊ API-key fingerprint ဖြင့် saved account ကို bind လုပ်ခြင်း၊ order မတင်မီ intent ကို သိမ်းခြင်းတို့ ပါဝင်ပါတယ်။ Order timeout ဖြစ်ပြီး exchange က လက်ခံထားနိုင်သည့်အခါ `pendingEntry` ကို အလိုအလျောက် မဖျက်ပါနှင့်—Binance မှာ order, position, SL/TP ကို စစ်ပြီးမှ state ကို လက်ဖြင့် reconcile လုပ်ပါ။
+Hardening မှာ daily risk limit ကို manual entry အပါအဝင် စစ်ခြင်း၊ state ကို atomic/permission ကန့်သတ်ပြီး သိမ်းခြင်း၊ API-key fingerprint ဖြင့် saved account ကို bind လုပ်ခြင်း၊ order မတင်မီ intent ကို သိမ်းခြင်းတို့ ပါဝင်ပါတယ်။ Order timeout ဖြစ်ပြီး exchange က လက်ခံထားနိုင်သည့်အခါ `pendingEntry` ကို အလိုအလျောက် မဖျက်ပါနှင့်—Binance မှာ order, position, SL/TP ကို စစ်ပြီးမှ state ကို လက်ဖြင့် reconcile လုပ်ပါ။
 
-လက်ရှိ startup reconciliation က Futures position များအတွက်သာဖြစ်ပါတယ်။ Spot account ရှိပြီးသား coin balances/open orders ကို bot က အပြည့်အဝ reconcile မလုပ်နိုင်သေးပါ။ Exchange API, conditional order endpoint၊ Internet outage နဲ့ partial-fill behavior များသည် Testnet မှာ စမ်းသပ်ရန် လိုနေဆဲဖြစ်ပါတယ်။
+Bot မစခင် `node src/index.js check` က read-only preflight အဖြစ် API-key permission (live), Futures One-way/Single-Asset mode, margin type/leverage, position, open order နဲ့ protective SL/TP တွေကို စစ်ပါတယ်။ Bot startup မှာလည်း ဒီ preflight ကို ပြန်လုပ်ပြီး Futures/Spot position နဲ့ SL/TP မကိုက်တာ၊ manual/unmanaged order ရှိတာ၊ Spot မှာ bot position မရှိဘဲ coin balance အများကြီး ရှိနေတာတွေတွေ့ရင် fail-closed ရပ်ပါတယ်။ ပျောက်နေတဲ့ bot protective exit ကိုတော့ ပြန်တင်ပေးပြီး မရရင် emergency close လုပ်ပါတယ်။ Margin/leverage ကို symbol flat ဖြစ်ပြီး open order မရှိမှသာ ပြောင်းပါတယ်။ Default margin က `MARGIN_TYPE=isolated` ဖြစ်ပါတယ်။
 
-**API key လုံခြုံရေး:** Withdrawals **OFF**, IP restriction **ON**၊ `.env` ကို ဘယ်သူ့ကိုမှ မပေးပါနဲ့။
+Dashboard/Telegram command တွေကို Bot က အောင်မြင်မှသာ acknowledge လုပ်ပါတယ်။ Network/exchange error ဖြစ်ရင် backoff နဲ့ retry လုပ်ပြီး Bot crash/restart ဖြစ်ရင် မပြီးသေးတဲ့ command ကို recover လုပ်ပါတယ်။ Open/modify command က ၂ မိနစ်၊ close/stop command က ၁၅ မိနစ် သက်တမ်းရှိပြီး သက်တမ်းကုန်ရင် stale price နဲ့ မလုပ်တော့ပါ။ Futures SL/TP ပြောင်းရင် အသစ်တင်ပြီးမှ အဟောင်းကို cancel လုပ်ပါတယ်။ Spot stop partial fill ဖြစ်ရင် ကျန်ပမာဏကိုပဲ ဆက်ထိန်းပြီး TP/manual close မှာလည်း ကျန်ပမာဏကိုပဲ ရောင်းပါတယ်။
+
+Exchange API, conditional order endpoint၊ Internet outage နဲ့ partial-fill behavior များသည် Testnet မှာ စမ်းသပ်ရန် လိုနေဆဲဖြစ်ပါတယ်။
+
+**API key လုံခြုံရေး:** Bot အတွက် dedicated key သုံးပါ။ Reading + ကိုယ်သုံးမယ့် market trading သာ **ON** ထားပြီး Withdrawals, internal transfer, universal transfer **OFF**, IP restriction **ON** ထားပါ။ Live startup က ဒီ permission တွေကို Binance API ကနေ စစ်ပြီး fund ရွှေ့နိုင်တဲ့ key သို့မဟုတ် IP restriction မရှိတဲ့ key ဆိုရင် မစပါ (`REQUIRE_IP_RESTRICT=true` default)။ `.env` ကို ဘယ်သူ့ကိုမှ မပေးပါနဲ့။
 
 ## Strategies
 
@@ -261,8 +265,9 @@ Risk 1% ဆိုရင် အမြတ် ၂ ဆ ဖြစ်ပေမယ့�
 
 - Trade တစ်ခုကို Equity ရဲ့ `RISK_PCT`% သာ Risk ယူမယ် (2% ထက်ပိုရင် Bot က လက်မခံ)
 - တစ်ရက် `DAILY_LOSS_PCT`% ရှုံးရင် → မြန်မာစံတော်ချိန် နောက်တစ်ရက်အထိ ရပ်မယ်
-- Leverage 10x ထက်ပိုရင် လက်မခံ
-- SL order တင်လို့မရရင် Position ကို ချက်ချင်း ပိတ်မယ်
+- Leverage 10x ထက်ပိုရင် လက်မခံ၊ margin/leverage mismatch ကို position/open order ရှိနေချိန် အလိုအလျောက် မပြောင်း
+- SL/TP ပျောက်နေရင် ပြန်တင်မယ်၊ ပြန်တင်လို့မရရင် Position ကို emergency close လုပ်မယ်
+- Manual/unmanaged order သို့မဟုတ် state/position mismatch ရှိရင် Trade အသစ် မဝင်ဘူး
 - Error ၅ ကြိမ်ဆက်တိုက် ဖြစ်ရင် Bot ရပ်ပြီး Telegram ကို အကြောင်းကြားမယ်
 - Stop က 1 ATR ထက်နည်းရင် ဒါမှမဟုတ် Fee က Risk ရဲ့ 15% ထက်များရင် Trade မဝင်ဘူး
 
@@ -274,7 +279,9 @@ Risk 1% ဆိုရင် အမြတ် ၂ ဆ ဖြစ်ပေမယ့�
 | `src/indicators.js` | EMA, RSI, ATR, ADX, Bollinger, Donchian |
 | `src/risk.js` | Position size, Daily kill switch |
 | `src/backtest.js` | Backtester |
-| `src/bot.js` | Live / paper loop |
+| `src/bot.js` | Live / paper loop, preflight, reconciliation, command handling |
+| `src/safety.js` | Position/protection/API-permission/margin safety checks |
+| `src/control.js` | PID lock, dashboard control, acknowledged command queue |
 | `src/binance.js` | Binance REST (Spot + USDT-M Futures) |
 | `state/` | Bot state (`<mode>-<market>-portfolio.json`), `bot.log`, `journal.csv` |
 | `data/` | Download လုပ်ထားတဲ့ Candle cache, Backtest trades |

@@ -1,17 +1,18 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { loadConfig, parseArgs, DATA_DIR, ENV_FILE } from './config.js';
+import { loadConfig, parseArgs, DATA_DIR, ENV_FILE, STATE_DIR } from './config.js';
 import { Binance } from './binance.js';
 import { backtestPortfolio, summarize } from './backtest.js';
 import { STRATEGY_NAMES } from './strategies.js';
-import { runBot } from './bot.js';
+import { runBot, preflightAccount } from './bot.js';
+import { bindAccount } from './safety.js';
 
 const HELP = `
 zBOT Trader (Binance Spot + Futures, one or many coins)
 
   node src/index.js backtest  [--strategy trend] [--symbols BTCUSDT,ETHUSDT] [--market futures|spot] [--interval 4h] [--days 1460]
   node src/index.js compare   [same flags]   run every strategy on the same coins
-  node src/index.js check     test API key (MODE=testnet or live)
+  node src/index.js check     read-only API/account/protection preflight (MODE=testnet or live)
   node src/index.js bot       run the bot on all SYMBOLS (MODE from .env: paper | testnet | live)
   node src/index.js dashboard open http://localhost:8787 to watch and control the bot
   node src/index.js set-password   set the dashboard login password (needed on a VPS)
@@ -171,14 +172,31 @@ async function main() {
     if (cfg.mode === 'paper') { console.log('MODE=paper does not use API keys. Set MODE=testnet to test keys.'); return; }
     const ex = new Binance(cfg);
     const coins = [];
+    const rules = {};
     for (const s of cfg.symbols) {
-      const rules = await ex.symbolRules(s);
+      rules[s] = await ex.symbolRules(s);
       const price = await ex.price(s);
-      coins.push({ rules, price });
-      console.log(`${s}: price ${price}, stepSize ${rules.stepSize}, minQty ${rules.minQty}, minNotional ${rules.minNotional}`);
+      coins.push({ rules: rules[s], price });
+      console.log(`${s}: price ${price}, stepSize ${rules[s].stepSize}, minQty ${rules[s].minQty}, minNotional ${rules[s].minNotional}`);
+    }
+    const stateFile = path.join(STATE_DIR, `${cfg.mode}-${cfg.market}-portfolio.json`);
+    const state = fs.existsSync(stateFile)
+      ? JSON.parse(fs.readFileSync(stateFile, 'utf8'))
+      : { positions: {}, lastBarT: {}, day: {} };
+    state.positions ??= {};
+    bindAccount(state, cfg.apiKey); // clone in memory only; check never writes state
+    if (state.pendingEntry) {
+      throw new Error(`Unresolved pending entry ${state.pendingEntry.clientOrderId}; reconcile it on Binance before starting.`);
+    }
+    const preflight = await preflightAccount(cfg, ex, rules, state, () => {}, {
+      configure: false, repair: false, cancelStale: false,
+    });
+    for (const warning of preflight.warnings) console.log(`Warning: ${warning}`);
+    for (const action of preflight.actions) {
+      console.log(`${action.symbol}: Binance is ${action.currentMargin} ${action.currentLeverage}x; bot will set ${cfg.marginType.toUpperCase()} ${cfg.leverage}x on start because the symbol is flat with no open orders.`);
     }
     const eq = await ex.equity(coins);
-    console.log(`OK. ${cfg.mode} ${cfg.market} connected. Equity ≈ ${eq.toFixed(2)} ${coins[0].rules.quote}`);
+    console.log(`OK. ${cfg.mode} ${cfg.market} preflight passed. Equity ≈ ${eq.toFixed(2)} ${coins[0].rules.quote}`);
   } else if (cmd === 'bot') {
     await runBot(cfg);
   } else if (cmd === 'agent') {

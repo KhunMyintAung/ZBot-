@@ -5,9 +5,11 @@ import { fileURLToPath } from 'node:url';
 import { STRATEGY_NAMES } from './strategies.js';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-export const STATE_DIR = path.join(ROOT, 'state');
-export const DATA_DIR = path.join(ROOT, 'data');
-export const ENV_FILE = path.join(ROOT, '.env');
+// Overrides exist for isolated tests and for running more than one bot instance with
+// separate state. Dashboard, agent and bot for one account must use the same values.
+export const STATE_DIR = process.env.ZBOT_STATE_DIR ? path.resolve(process.env.ZBOT_STATE_DIR) : path.join(ROOT, 'state');
+export const DATA_DIR = process.env.ZBOT_DATA_DIR ? path.resolve(process.env.ZBOT_DATA_DIR) : path.join(ROOT, 'data');
+export const ENV_FILE = process.env.ZBOT_ENV_FILE ? path.resolve(process.env.ZBOT_ENV_FILE) : path.join(ROOT, '.env');
 
 // .env always wins, and can be re-read after the dashboard changes it.
 export function reloadEnv() {
@@ -19,6 +21,13 @@ reloadEnv();
 const clean = (v) => (v ?? '').split(/\s+(?:#|←)/)[0].trim();
 const VALID_INTERVALS = new Set(['1m', '3m', '5m', '15m', '30m', '1h', '2h', '4h', '6h', '8h', '12h', '1d']);
 const str = (k, d) => clean(process.env[k]) || d;
+const bool = (k, d) => {
+  const raw = clean(process.env[k]).toLowerCase();
+  if (raw === '') return d;
+  if (['true', '1', 'yes', 'on'].includes(raw)) return true;
+  if (['false', '0', 'no', 'off'].includes(raw)) return false;
+  throw new Error(`Config error: ${k} must be true or false`);
+};
 const num = (k, d) => {
   const raw = clean(process.env[k]);
   const v = Number(raw);
@@ -58,6 +67,15 @@ export function loadConfig(flags = {}) {
     dailyLossPct: num('DAILY_LOSS_PCT', 3),
     maxTradesPerDay: num('MAX_TRADES_PER_DAY', 5),
     leverage: Number(flags.leverage ?? num('LEVERAGE', 3)),
+    // Futures margin is per symbol on Binance. Isolated is the safe default: one
+    // position cannot consume the whole account as cross-margin collateral.
+    marginType: String(flags['margin-type'] ?? str('MARGIN_TYPE', 'isolated')).toLowerCase(),
+    // Live keys must be IP-restricted and must not be able to move funds. The bot
+    // verifies this through Binance's API-key permission endpoint before trading.
+    requireIpRestrict: bool('REQUIRE_IP_RESTRICT', true),
+    // Spot balances are commingled with bot holdings. Refuse a material pre-existing
+    // base-asset balance unless the owner explicitly accepts that accounting risk.
+    allowExistingSpotBalance: bool('ALLOW_EXISTING_SPOT_BALANCE', false),
     minRR: num('MIN_RR', 1.5),
     minRRMeanrev: num('MIN_RR_MEANREV', 1.0),
     trend: {
@@ -108,7 +126,8 @@ function validate(c) {
   if (!STRATEGY_NAMES.includes(c.strategy)) errs.push(`STRATEGY must be one of: ${STRATEGY_NAMES.join(', ')}`);
   if (!(c.riskPct > 0 && c.riskPct <= 2)) errs.push('RISK_PCT must be between 0 and 2');
   if (!(c.dailyLossPct > 0 && c.dailyLossPct <= 10)) errs.push('DAILY_LOSS_PCT must be between 0 and 10');
-  if (c.market === 'futures' && !(c.leverage >= 1 && c.leverage <= 10)) errs.push('LEVERAGE must be 1-10 (the bot refuses more)');
+  if (c.market === 'futures' && !(Number.isInteger(c.leverage) && c.leverage >= 1 && c.leverage <= 10)) errs.push('LEVERAGE must be an integer from 1 to 10 (the bot refuses more)');
+  if (!['isolated', 'crossed'].includes(c.marginType)) errs.push('MARGIN_TYPE must be isolated or crossed');
   if (!c.symbols.length) errs.push('SYMBOLS is empty');
   if (new Set(c.symbols).size !== c.symbols.length) errs.push('SYMBOLS contains duplicates');
   if (c.symbols.some((s) => !/^[A-Z0-9]{5,20}$/.test(s))) errs.push('SYMBOLS must contain Binance-style uppercase alphanumeric trading symbols');
