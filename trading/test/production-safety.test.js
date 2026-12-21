@@ -53,6 +53,10 @@ test('configuration accepts defaults and rejects invalid safety limits', () => {
   assert.equal(cfg.mode, 'paper');
   assert.equal(cfg.marginType, 'isolated');
   assert.equal(cfg.requireIpRestrict, true);
+  assert.equal(cfg.paperDataSource, 'live');
+  assert.equal(loadConfig({ 'paper-data-source': 'testnet' }).paperDataSource, 'testnet');
+  assert.throws(() => loadConfig({ mode: 'live', 'paper-data-source': 'testnet' }), /only valid with MODE=paper/);
+  assert.throws(() => loadConfig({ 'paper-data-source': 'mirror' }), /PAPER_DATA_SOURCE/);
   assert.throws(() => loadConfig({ interval: '7m' }), /INTERVAL/);
   assert.throws(() => loadConfig({ strategy: 'not-a-strategy' }), /STRATEGY/);
   assert.throws(() => loadConfig({ risk: 3 }), /RISK_PCT/);

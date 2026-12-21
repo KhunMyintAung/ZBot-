@@ -36,7 +36,7 @@ node src/index.js backtest --strategy trend --market spot --symbol ETHUSDT --int
 node src/index.js bot
 ```
 
-အနည်းဆုံး ၁ လကနေ ၃ လအထိ Run ပါ။ ရလဒ်တွေကို `state/journal.csv` မှာ မှတ်ထားပါတယ်။
+အနည်းဆုံး ၁ လကနေ ၃ လအထိ Run ပါ။ ရလဒ်တွေကို `state/journal.csv` မှာ မှတ်ထားပါတယ်။ Binance live public endpoint ကို location restriction ကြောင့် သုံးလို့မရတဲ့နေရာမှာဆိုရင် `.env` ထဲမှာ `PAPER_DATA_SOURCE=testnet` ထားပြီး Testnet public price/candle နဲ့ Paper run လို့ရပါတယ်။ Testnet ဈေးက Live ဈေးနဲ့ အနည်းငယ် ကွာနိုင်ပါတယ်။
 
 ## အဆင့် ၃ — Testnet
 

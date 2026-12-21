@@ -27,11 +27,12 @@ export const floorTo = (v, step) => {
 export const roundTo = (v, step) => Number((Math.round(v / step) * step).toFixed(decimals(step)));
 
 export class Binance {
-  // mode 'paper' uses live public market data and never sends orders.
-  constructor({ market, mode, apiKey, apiSecret }) {
+  // Paper mode never sends orders. It uses live public data by default, or
+  // testnet public data when PAPER_DATA_SOURCE=testnet (restricted locations).
+  constructor({ market, mode, apiKey, apiSecret, paperDataSource = 'live' }) {
     this.market = market;
     this.mode = mode;
-    this.base = BASES[market][mode === 'testnet' ? 'testnet' : 'live'];
+    this.base = BASES[market][mode === 'testnet' || (mode === 'paper' && paperDataSource === 'testnet') ? 'testnet' : 'live'];
     this.p = PATHS[market];
     this.key = apiKey;
     this.secret = apiSecret;

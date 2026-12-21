@@ -99,6 +99,9 @@ export function loadConfig(flags = {}) {
     faFilter: String(flags['fa-filter'] ?? str('FA_FILTER', 'true')).toLowerCase() !== 'false',
 
     startBalance: Number(flags.balance ?? num('PAPER_BALANCE', 1000)),
+    // Paper normally uses live public data. In locations where Binance live
+    // public endpoints are restricted, testnet public data can drive paper mode.
+    paperDataSource: String(flags['paper-data-source'] ?? str('PAPER_DATA_SOURCE', 'live')).toLowerCase(),
     feePct: num('FEE_PCT', market === 'spot' ? 0.1 : 0.05),
     slippagePct: num('SLIPPAGE_PCT', 0.02),
     pollSeconds: num('POLL_SECONDS', 20),
@@ -136,6 +139,8 @@ function validate(c) {
   if (!Number.isInteger(c.days) || c.days < 1 || c.days > 3650) errs.push('BACKTEST_DAYS must be an integer from 1 to 3650');
   if (!Number.isInteger(c.pollSeconds) || c.pollSeconds < 1 || c.pollSeconds > 300) errs.push('POLL_SECONDS must be an integer from 1 to 300');
   if (!(Number.isFinite(c.startBalance) && c.startBalance > 0)) errs.push('PAPER_BALANCE must be a positive number');
+  if (!['live', 'testnet'].includes(c.paperDataSource)) errs.push('PAPER_DATA_SOURCE must be live or testnet');
+  if (c.paperDataSource === 'testnet' && c.mode !== 'paper') errs.push('PAPER_DATA_SOURCE=testnet is only valid with MODE=paper');
   if (!(Number.isFinite(c.feePct) && c.feePct >= 0 && Number.isFinite(c.slippagePct) && c.slippagePct >= 0)) errs.push('FEE_PCT and SLIPPAGE_PCT must be non-negative numbers');
   if (!(Number.isFinite(c.minRR) && c.minRR > 0 && Number.isFinite(c.minRRMeanrev) && c.minRRMeanrev > 0)) errs.push('MIN_RR values must be positive numbers');
   if (!['trail', 'fixed'].includes(c.trend.exit)) errs.push('TREND_EXIT must be trail or fixed');
