@@ -60,7 +60,7 @@ async function status() {
       lastStartError: getLastStartError(),
     },
     control: readControl(),
-    pending: pendingCommands().map((c) => ({ type: c.type, symbol: c.symbol, at: c.at })),
+    pending: pendingCommands({ includeProcessing: true }).map((c) => ({ type: c.type, symbol: c.symbol, at: c.at, status: c.status, attempts: c.attempts ?? 0, nextAttemptAt: c.nextAttemptAt ?? null, expiresAt: c.expiresAt ?? null })),
     state,
     prices,
     journal,

@@ -53,7 +53,7 @@ export async function botStatus() {
       running: !!proc, paused: !!control.paused, wantRunning: !!control.wantRunning,
       heartbeatAgeSec, stale: proc && heartbeatAgeSec > Math.max(180, cfg.pollSeconds * 6) ? true : undefined,
       lastStartError: getLastStartError()?.message,
-      pendingCommands: pendingCommands().map((c) => c.type + (c.symbol ? ` ${c.symbol}` : '')),
+      pendingCommands: pendingCommands({ includeProcessing: true }).map((c) => c.type + (c.symbol ? ` ${c.symbol}` : '')),
     },
     config: {
       mode: cfg.mode, market: cfg.market, symbols: cfg.symbols, interval: cfg.interval, strategy: cfg.strategy,

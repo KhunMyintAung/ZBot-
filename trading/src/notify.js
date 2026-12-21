@@ -3,9 +3,9 @@ import path from 'node:path';
 import { STATE_DIR } from './config.js';
 import { botTag } from './plain.js';
 
-fs.mkdirSync(STATE_DIR, { recursive: true });
 const logFile = path.join(STATE_DIR, 'bot.log');
 const journalFile = path.join(STATE_DIR, 'journal.csv');
+const ensureStateDir = () => fs.mkdirSync(STATE_DIR, { recursive: true, mode: 0o700 });
 const TELEGRAM_TIMEOUT_MS = 8000;
 
 async function telegramFetch(url, options) {
@@ -26,7 +26,8 @@ async function telegramFetch(url, options) {
 export function log(...parts) {
   const line = `[${new Date().toISOString()}] ${parts.join(' ')}`;
   console.log(line);
-  fs.appendFileSync(logFile, line + '\n');
+  ensureStateDir();
+  fs.appendFileSync(logFile, line + '\n', { mode: 0o600 });
 }
 
 export async function telegram(cfg, text) {
@@ -108,11 +109,17 @@ export async function alert(cfg, text) {
 
 const HEADER = 'opened,closed,mode,market,symbol,strategy,side,entry,exit,qty,sl,tp,pnl_usdt,R,exit_reason,entry_reason\n';
 export function journal(cfg, t) {
-  if (!fs.existsSync(journalFile)) fs.writeFileSync(journalFile, HEADER);
+  ensureStateDir();
+  if (!fs.existsSync(journalFile)) fs.writeFileSync(journalFile, HEADER, { mode: 0o600 });
+  // Close recording is idempotent: if the bot crashes after appending but before
+  // deleting the saved position, recovery calls journal() again with this ID.
+  if (t.closeId && fs.readFileSync(journalFile, 'utf8').includes(`[zbclose:${t.closeId}]`)) return false;
+  const reason = `${t.reason ?? ''}${t.closeId ? ` [zbclose:${t.closeId}]` : ''}`;
   const row = [
-    new Date(t.entryT).toISOString(), new Date().toISOString(), cfg.mode, cfg.market, cfg.symbol, cfg.strategy,
+    new Date(t.entryT).toISOString(), new Date(t.closedT ?? Date.now()).toISOString(), cfg.mode, cfg.market, cfg.symbol, cfg.strategy,
     t.side, t.entry, t.exit ?? '', t.qty, t.sl, t.tp, t.pnl?.toFixed(4) ?? '', t.R?.toFixed(2) ?? '', t.why ?? '',
-    `"${(t.reason ?? '').replace(/"/g, "'")}"`,
+    `"${reason.replace(/"/g, "'").replace(/[\r\n]+/g, ' ')}"`,
   ];
-  fs.appendFileSync(journalFile, row.join(',') + '\n');
+  fs.appendFileSync(journalFile, row.join(',') + '\n', { mode: 0o600 });
+  return true;
 }
