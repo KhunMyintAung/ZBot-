@@ -106,6 +106,7 @@ export function loadConfig(flags = {}) {
     forexPaperEnabled: bool('FOREX_PAPER_ENABLED', false),
     forexPaperBalance: num('FOREX_PAPER_BALANCE', 1000),
     forexInterval: String(flags['forex-interval'] ?? str('FOREX_INTERVAL', '5m')),
+    forexStrategy: String(flags['forex-strategy'] ?? str('FOREX_STRATEGY', 'combo')),
     forexSymbols: String(flags['forex-symbols'] ?? str('FOREX_SYMBOLS', 'EURUSD,GBPUSD,USDJPY,AUDUSD,XAUUSD'))
       .toUpperCase().split(',').map((x) => x.trim()).filter(Boolean),
     feePct: num('FEE_PCT', market === 'spot' ? 0.1 : 0.05),
@@ -152,6 +153,7 @@ function validate(c) {
   if (c.forexPaperEnabled && c.mode !== 'paper') errs.push('FOREX_PAPER_ENABLED is only valid with MODE=paper');
   if (!(Number.isFinite(c.forexPaperBalance) && c.forexPaperBalance > 0)) errs.push('FOREX_PAPER_BALANCE must be a positive number');
   if (!['5m', '15m', '1h'].includes(c.forexInterval)) errs.push('FOREX_INTERVAL must be 5m, 15m or 1h');
+  if (!STRATEGY_NAMES.includes(c.forexStrategy) || c.forexStrategy === 'breakout4h') errs.push('FOREX_STRATEGY must be a non-breakout4h strategy (default combo); breakout4h is crypto 4H paper only');
   const forexSupported = new Set(['EURUSD', 'GBPUSD', 'USDJPY', 'AUDUSD', 'XAUUSD']);
   if (!c.forexSymbols.length || c.forexSymbols.some((x) => !forexSupported.has(x))) errs.push('FOREX_SYMBOLS must be a comma list of EURUSD, GBPUSD, USDJPY, AUDUSD, XAUUSD');
   if (new Set(c.forexSymbols).size !== c.forexSymbols.length) errs.push('FOREX_SYMBOLS contains duplicates');

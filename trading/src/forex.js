@@ -123,7 +123,7 @@ export async function runForexPaperTick(cfg = {}) {
   if (cfg.mode && cfg.mode !== 'paper') throw new Error('Forex paper trading is only available with MODE=paper');
   const startEquity = cfg.forexPaperBalance ?? 1000;
   const interval = cfg.forexInterval ?? '5m';
-  const strategy = cfg.strategy ?? 'combo';
+  const strategy = cfg.forexStrategy ?? 'combo'; // crypto STRATEGY=breakout4h must not leak into Forex 5m
   const riskPct = cfg.riskPct ?? 0.5;
   const maxOpen = cfg.maxOpen ?? 4;
   const maxTradesDay = cfg.maxTradesPerDay ?? 5;
