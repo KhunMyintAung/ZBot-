@@ -102,6 +102,12 @@ export function loadConfig(flags = {}) {
     // Paper normally uses live public data. In locations where Binance live
     // public endpoints are restricted, testnet public data can drive paper mode.
     paperDataSource: String(flags['paper-data-source'] ?? str('PAPER_DATA_SOURCE', 'live')).toLowerCase(),
+    // Optional Forex/Gold paper account (paper mode only, Yahoo Finance public data).
+    forexPaperEnabled: bool('FOREX_PAPER_ENABLED', false),
+    forexPaperBalance: num('FOREX_PAPER_BALANCE', 1000),
+    forexInterval: String(flags['forex-interval'] ?? str('FOREX_INTERVAL', '5m')),
+    forexSymbols: String(flags['forex-symbols'] ?? str('FOREX_SYMBOLS', 'EURUSD,GBPUSD,USDJPY,AUDUSD,XAUUSD'))
+      .toUpperCase().split(',').map((x) => x.trim()).filter(Boolean),
     feePct: num('FEE_PCT', market === 'spot' ? 0.1 : 0.05),
     slippagePct: num('SLIPPAGE_PCT', 0.02),
     pollSeconds: num('POLL_SECONDS', 20),
@@ -141,6 +147,12 @@ function validate(c) {
   if (!(Number.isFinite(c.startBalance) && c.startBalance > 0)) errs.push('PAPER_BALANCE must be a positive number');
   if (!['live', 'testnet'].includes(c.paperDataSource)) errs.push('PAPER_DATA_SOURCE must be live or testnet');
   if (c.paperDataSource === 'testnet' && c.mode !== 'paper') errs.push('PAPER_DATA_SOURCE=testnet is only valid with MODE=paper');
+  if (c.forexPaperEnabled && c.mode !== 'paper') errs.push('FOREX_PAPER_ENABLED is only valid with MODE=paper');
+  if (!(Number.isFinite(c.forexPaperBalance) && c.forexPaperBalance > 0)) errs.push('FOREX_PAPER_BALANCE must be a positive number');
+  if (!['5m', '15m', '1h'].includes(c.forexInterval)) errs.push('FOREX_INTERVAL must be 5m, 15m or 1h');
+  const forexSupported = new Set(['EURUSD', 'GBPUSD', 'USDJPY', 'AUDUSD', 'XAUUSD']);
+  if (!c.forexSymbols.length || c.forexSymbols.some((x) => !forexSupported.has(x))) errs.push('FOREX_SYMBOLS must be a comma list of EURUSD, GBPUSD, USDJPY, AUDUSD, XAUUSD');
+  if (new Set(c.forexSymbols).size !== c.forexSymbols.length) errs.push('FOREX_SYMBOLS contains duplicates');
   if (!(Number.isFinite(c.feePct) && c.feePct >= 0 && Number.isFinite(c.slippagePct) && c.slippagePct >= 0)) errs.push('FEE_PCT and SLIPPAGE_PCT must be non-negative numbers');
   if (!(Number.isFinite(c.minRR) && c.minRR > 0 && Number.isFinite(c.minRRMeanrev) && c.minRRMeanrev > 0)) errs.push('MIN_RR values must be positive numbers');
   if (!['trail', 'fixed'].includes(c.trend.exit)) errs.push('TREND_EXIT must be trail or fixed');

@@ -6,6 +6,7 @@ import { Binance, floorTo, roundTo } from './binance.js';
 import { prepare, signalAt } from './strategies.js';
 import { positionSize, maxNotional, checkDay } from './risk.js';
 import { log, alert, alertButtons, journal, groupSignal, groupPhoto, alertPhoto } from './notify.js';
+import { runForexPaperTick } from './forex.js';
 import { openMm, closeMm, reasonMm, whyMm, sideMm, sideIcon, priceStr, startMm } from './plain.js';
 import { trailStop } from './backtest.js';
 import { fngNow, sentimentBlock } from './fa.js';
@@ -518,6 +519,10 @@ export async function runBot(cfg) {
       await runCommands();
       if (stopping) break;
       await tick(cfg, ex, rules, state, save);
+      if (cfg.forexPaperEnabled) {
+        try { await runForexPaperTick(cfg); }
+        catch (e) { log(`FOREX tick failed: ${e.message}`); }
+      }
       if (netDown) {
         await alert(cfg, `✅ Internet ပြန်ရပါပြီ (${Math.round((Date.now() - netDownSince) / 60000)} မိနစ် ပြတ်ခဲ့)။ Bot ပုံမှန် ပြန်အလုပ်လုပ်နေပါပြီ။`);
         netDown = 0;

@@ -285,3 +285,8 @@ Risk 1% ဆိုရင် အမြတ် ၂ ဆ ဖြစ်ပေမယ့�
 | `src/binance.js` | Binance REST (Spot + USDT-M Futures) |
 | `state/` | Bot state (`<mode>-<market>-portfolio.json`), `bot.log`, `journal.csv` |
 | `data/` | Download လုပ်ထားတဲ့ Candle cache, Backtest trades |
+
+
+## Forex/Gold Paper Trading
+
+`MODE=paper` နဲ့ `FOREX_PAPER_ENABLED=true` ထားရင် Crypto paper bot နဲ့အတူ Forex/Gold paper account သီးသန့် run ပါမယ်။ Default symbols က `EURUSD,GBPUSD,USDJPY,AUDUSD,XAUUSD`၊ timeframe က `FOREX_INTERVAL=5m`၊ equity က `FOREX_PAPER_BALANCE=1000` USD ပါ။ Data က Yahoo Finance public chart data ဖြစ်ပြီး Gold (`XAUUSD`) က GC futures proxy ကို သုံးပါတယ်။ Spread ကို simulate လုပ်ထားပြီး state က `state/forex-paper-portfolio.json`၊ journal က `state/forex-journal.csv` မှာ သိမ်းပါတယ်။ တစ်ခါတည်း tick စမ်းချင်ရင် `node src/index.js forex` run ပါ။ Live Forex order မတင်ပါ။
