@@ -40,7 +40,7 @@ h2{font-size:14px;margin:0;font-weight:600}.head{display:flex;justify-content:sp
 .agent-top{display:flex;gap:12px}.robot{width:104px;flex:none}
 .role{font-size:10px;letter-spacing:.08em;text-transform:uppercase;font-weight:700}
 .agent .name{font-weight:700}.agent .task{margin-top:10px}.agent .detail{color:var(--dim);font-size:11px;overflow-wrap:anywhere;margin-top:6px;white-space:pre-line}
-.agent.muse{border-color:color-mix(in srgb,#e879f9 45%,var(--border))}@media(min-width:640px){.agent.feed-card{grid-column:1/-1}}
+.agent.muse{border-color:color-mix(in srgb,#e879f9 45%,var(--border))}.agent.grok{border-color:color-mix(in srgb,#22c55e 45%,var(--border))}@media(min-width:640px){.agent.feed-card{grid-column:1/-1}}
 .feed{list-style:none;margin:0;padding:0}.feed li{display:flex;gap:8px;padding:6px 0;border-bottom:1px solid var(--border);font-size:11px;overflow-wrap:anywhere}
 .feed li:last-child{border-bottom:0}.fdot{width:8px;height:8px;border-radius:50%;margin-top:5px;flex:none;background:var(--dim)}
 .fdot.fx{background:var(--accent)}.fdot.err{background:var(--down)}.fdot.new{background:var(--up);animation:pulse 1.6s infinite}
@@ -297,6 +297,7 @@ function renderAgents() {
     ['PAPER EXECUTOR', '#16c784', '⚡', 'Paper Order လုပ်ဆောင်သူ', cryptoPos + fxPos ? 'Position ထိန်းနေသည်' : 'Signal စောင့်နေသည်', cryptoPos + fxPos ? `Open paper position ${cryptoPos + fxPos} ခု ထိန်းနေပါတယ်။` : 'Signal တွေ့ရင် paper position ဖွင့်ဖို့ စောင့်နေပါတယ်။', `Crypto open ${cryptoPos} · Forex/Gold open ${fxPos}`, false],
     ['REPORTER', '#4da3ff', '🎙', 'အစီရင်ခံသူ', 'မှတ်တမ်းတင်နေသည်', 'Heartbeat, journal နဲ့ analysis log ကို မှတ်တမ်းတင်နေပါတယ်။', `Heartbeat ${ageText(S.bot.heartbeatAge)} · ${mmt(S.now)}`, !!errors],
     ['MUSE AGENT', '#e879f9', '✦', 'Muse ကိုယ်တိုင်', 'Muse စစ်ဆေးနေသည်', 'Muse ကိုယ်တိုင် Crypto/Forex analysis နဲ့ risk ကို စစ်ဆေးပြီး Paper-only အကြံပေးနေပါတယ်။ Live order မတင်ပါ။', `Crypto: ${cryptoAnalysis}\nForex: ${forexAnalysis}\nHeartbeat ${ageText(S.bot.heartbeatAge)}${next4h}`, halted || !!errors],
+    ['GROK AGENT', '#22c55e', '𝕏', 'Grok သတင်းဖတ်သူ', 'Grok signal စောင့်နေသည်', 'Grok က သတင်းကို ကိုယ်တိုင်ဖတ်ပြီး သတိပေးမယ်၊ signal အကြံပြုမယ်။ Muse က Entry/SL/TP-or-10-candle-exit နဲ့ risk ကို စစ်ပြီးမှ Paper ဝင်ပါမယ်။', `Grok news/signal မရသေးပါ — စောင့်နေပါတယ်\nMuse verification: risk 0.5% · total ≤2% · leverage 1x${next4h}`, false],
   ];
   const feedLines = (() => {
     const logs = S.log ?? [];
@@ -312,7 +313,7 @@ function renderAgents() {
     <span class="pill ${mode === 'working' ? 'ok' : mode === 'alert' ? 'bad' : ''}"><span class="dot"></span>${mode === 'working' ? 'Live' : mode === 'alert' ? 'Needs attention' : 'Sleeping'}</span></div>
     <div class="agents">
     ${agents.map(([role, color, icon, name, status, task, detail, alert]) => `
-      <article class="agent ${role === 'MUSE AGENT' ? 'muse' : ''} ${alert && mode !== 'sleeping' ? 'alert' : ''}">
+      <article class="agent ${role === 'MUSE AGENT' ? 'muse' : role === 'GROK AGENT' ? 'grok' : ''} ${alert && mode !== 'sleeping' ? 'alert' : ''}">
         <div class="agent-top">${robotSvg(color, icon, alert && mode !== 'sleeping' ? 'alert' : mode)}
         <div><div class="role mono" style="color:${color}">${role}</div><div class="name">${name}</div>
         <span class="pill ${mode === 'working' && !alert ? 'ok' : alert && mode !== 'sleeping' ? 'bad' : ''}">${mode === 'sleeping' ? 'နားနေသည်' : alert ? 'သတိပေးချက်' : status}</span></div></div>

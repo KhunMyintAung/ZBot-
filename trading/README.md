@@ -197,7 +197,9 @@ sudo -u zbot -H bash -c 'cd /opt/zbot/trading && node src/index.js set-password'
 
 ## 🤖 Telegram AI Agent
 
-Telegram ကနေ စာနဲ့ ပြောပြီး Bot ကို ထိန်းနိုင်၊ Report ယူနိုင်၊ စီးပွားရေး အကြံ/Content ရေးခိုင်းနိုင်ပါတယ်။ (Claude AI သုံးပါတယ်)
+Telegram ကနေ စာနဲ့ ပြောပြီး Bot ကို ထိန်းနိုင်၊ Report ယူနိုင်၊ စီးပွားရေး အကြံ/Content ရေးခိုင်းနိုင်ပါတယ်။ (Claude / OpenAI / OpenRouter / Grok AI သုံးနိုင်ပါတယ်)
+
+**Muse + Grok:** Grok (`XAI_API_KEY`, `GROK_MODEL=grok-4.3`) က သတင်းကို ကိုယ်တိုင်ဖတ်ပြီး သတိပေး/signal အကြံပြုပါတယ်။ Muse က Entry/SL/TP-or-10-candle-exit-trigger နဲ့ risk (0.5%/trade, total open ≤2%, leverage 1x) ကို စစ်ပြီးမှ Paper ဝင်ပါတယ်။ စည်းကမ်းအပြည့်အစုံကို [`SKILL.md`](SKILL.md) မှာ ကြည့်ပါ။ Paper only ဖြစ်ပြီး Live order မတင်ပါ။ Brain ရွေးချယ်မှု အစဉ်: OpenRouter → OpenAI → Grok → Claude။
 
 **လုပ်နိုင်တာ**
 - Bot အခြေအနေ၊ Trade မှတ်တမ်း၊ Backtest၊ Coin ဈေး (Binance) ကို ကြည့်ပြီး ရှင်းပြ

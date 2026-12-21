@@ -8,6 +8,7 @@ import { readControl, writeControl } from '../control.js';
 import { Telegram } from './telegram.js';
 import { Brain } from './brain.js';
 import { OpenAIBrain, openaiError, openaiKeyProblem } from './brain-openai.js';
+import { createGrokBrain, grokError, grokOn } from './brain-grok.js';
 import { dbsCheck } from './dbswatch.js';
 import { scanOpportunities, opportunityText } from './scanner.js';
 import { logsText, healthText } from './ops.js';
@@ -121,6 +122,8 @@ ${learnFromTrades()}`); } catch (e) { log(`agent: lessons failed ${e.message}`);
 }
 
 function friendlyError(e) {
+  const g = grokOn() ? grokError(e) : null;
+  if (g) return g;
   const o = openaiError(e);
   if (o) return o;
   if (e instanceof Anthropic.AuthenticationError) return 'Claude API key မှားနေပါတယ် (ANTHROPIC_API_KEY ကို စစ်ပါ)။';
@@ -133,7 +136,7 @@ function friendlyError(e) {
 }
 
 // Keys can be added from the dashboard. The agent restarts itself (systemd starts it again) when they change.
-const KEY_NAMES = ['TELEGRAM_BOT_TOKEN', 'TELEGRAM_CHAT_ID', 'ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'OPENAI_MODEL', 'OPENROUTER_API_KEY', 'OPENROUTER_MODEL', 'TINYFISH_API_KEY', 'AGENT_MODEL', 'AGENT_EFFORT'];
+const KEY_NAMES = ['TELEGRAM_BOT_TOKEN', 'TELEGRAM_CHAT_ID', 'ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'OPENAI_MODEL', 'OPENROUTER_API_KEY', 'OPENROUTER_MODEL', 'XAI_API_KEY', 'GROK_MODEL', 'TINYFISH_API_KEY', 'AGENT_MODEL', 'AGENT_EFFORT'];
 const keyPrint = () => KEY_NAMES.map((k) => (process.env[k] ?? '').trim()).join('\u0000');
 
 export async function runAgent() {
@@ -161,7 +164,7 @@ export async function runAgent() {
   lockAgent();
 
   const tg = new Telegram(token, { base: (process.env.TELEGRAM_API_BASE ?? '').trim() || undefined }); // base: for tests
-  // Order: OpenRouter key, then OpenAI key, then Claude key. A value that looks wrong is treated as no key
+  // Order: OpenRouter key, then OpenAI key, then Grok (xAI) key, then Claude key. A value that looks wrong is treated as no key
   // (TinyFish answers instead). OpenRouter speaks the OpenAI API, so the same brain is used with its URL.
   const routerKey = (process.env.OPENROUTER_API_KEY ?? '').trim();
   const openaiKey = (process.env.OPENAI_API_KEY ?? '').trim();
@@ -181,7 +184,7 @@ export async function runAgent() {
     ...aiCommon,
     apiKey: openaiKey,
     model: (process.env.OPENAI_MODEL ?? '').trim() || 'gpt-4.1-mini',
-  }) : apiKey.startsWith('sk-ant-') ? new Brain({
+  }) : grokOn() ? createGrokBrain(aiCommon) : apiKey.startsWith('sk-ant-') ? new Brain({
     apiKey,
     model: (process.env.AGENT_MODEL ?? '').trim() || 'claude-opus-5-5',
     effort: (process.env.AGENT_EFFORT ?? '').trim() || 'medium',
@@ -353,7 +356,7 @@ export async function runAgent() {
         return tg.send(chatId, open.length ? `📝 လုပ်စရာ:\n${open.map((t) => `#${t.id} [${t.area}] ${t.text}${t.due ? ` (by ${t.due})` : ''}`).join('\n')}` : 'လုပ်စရာ မရှိသေးပါ။ "ဒီအပတ် ဘာလုပ်ရမလဲ" လို့ မေးကြည့်ပါ။');
       }
       case '/usage': {
-        if (!brain) return tg.send(chatId, 'AI off (OPENAI_API_KEY မရှိ)');
+        if (!brain) return tg.send(chatId, 'AI off (OPENAI_API_KEY / XAI_API_KEY မရှိ)');
         const u = brain.usage();
         return tg.send(chatId, `ဒီနေ့ AI: $${u.usd.toFixed(3)} / $${brain.dailyUsd} (${u.requests} requests, ${u.searches} searches)\nModel: ${brain.model}, effort ${brain.effort}`);
       }

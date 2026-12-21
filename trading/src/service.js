@@ -297,6 +297,7 @@ export const KEY_FIELDS = {
   TELEGRAM_CHAT_ID: { label: 'Telegram chat id (your own)', re: /^-?\d{4,20}$/, plain: true },
   OPENROUTER_API_KEY: { label: 'OpenRouter API key (openrouter.ai) – the agent uses this first', re: /^sk-or-[A-Za-z0-9_-]{20,}$/ },
   OPENAI_API_KEY: { label: 'OpenAI API key (platform.openai.com)', re: /^sk-(?!ant-)[A-Za-z0-9_-]{20,}$/ },
+  XAI_API_KEY: { label: 'Grok API key (console.x.ai) – news/signal input, Muse verifies', re: /^xai-[A-Za-z0-9_-]{20,}$/ },
   ANTHROPIC_API_KEY: { label: 'Claude API key (console.anthropic.com)', re: /^sk-ant-[A-Za-z0-9_-]{20,}$/ },
   TINYFISH_API_KEY: { label: 'TinyFish API key (agent.tinyfish.ai)', re: /^[A-Za-z0-9_.-]{16,200}$/ },
   BINANCE_API_KEY: { label: 'Binance API key', re: /^[A-Za-z0-9]{32,128}$/ },
