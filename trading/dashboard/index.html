@@ -39,7 +39,8 @@ h2{font-size:14px;margin:0;font-weight:600}.head{display:flex;justify-content:sp
 .agent.alert{border-color:color-mix(in srgb,var(--down) 55%,var(--border))}
 .agent-top{display:flex;gap:12px}.robot{width:104px;flex:none}
 .role{font-size:10px;letter-spacing:.08em;text-transform:uppercase;font-weight:700}
-.agent .name{font-weight:700}.agent .task{margin-top:10px}.agent .detail{color:var(--dim);font-size:11px;overflow-wrap:anywhere;margin-top:6px}
+.agent .name{font-weight:700}.agent .task{margin-top:10px}.agent .detail{color:var(--dim);font-size:11px;overflow-wrap:anywhere;margin-top:6px;white-space:pre-line}
+.agent.muse{border-color:color-mix(in srgb,#e879f9 45%,var(--border))}@media(min-width:640px){.agent.feed-card{grid-column:1/-1}}
 .feed{list-style:none;margin:0;padding:0}.feed li{display:flex;gap:8px;padding:6px 0;border-bottom:1px solid var(--border);font-size:11px;overflow-wrap:anywhere}
 .feed li:last-child{border-bottom:0}.fdot{width:8px;height:8px;border-radius:50%;margin-top:5px;flex:none;background:var(--dim)}
 .fdot.fx{background:var(--accent)}.fdot.err{background:var(--down)}.fdot.new{background:var(--up);animation:pulse 1.6s infinite}
@@ -286,12 +287,16 @@ function renderAgents() {
   const latest = [...(S.log ?? [])].reverse();
   const clean = (l) => (l ?? '').replace(/^\[[^\]]+\]\s*/, '');
   const analysis = clean(latest.find((l) => /analyze .*decision=/.test(l)) ?? latest[0] ?? 'Log မရှိသေးပါ');
+  const cryptoAnalysis = clean(latest.find((l) => !l.includes('FOREX') && /analyze .*decision=/.test(l)) ?? 'Crypto analysis မရှိသေးပါ');
+  const forexAnalysis = clean(latest.find((l) => l.includes('FOREX') && /analyze .*decision=/.test(l)) ?? 'Forex analysis မရှိသေးပါ');
+  const next4h = c.interval === '4h' ? (() => { const d = new Date(S.now); d.setUTCMinutes(0, 0, 0); d.setUTCHours(Math.floor(d.getUTCHours() / 4) * 4 + 4); return ` · Next 4H ${mmt(d.getTime())}`; })() : '';
   const agents = [
     ['MARKET SCANNER', '#14b8a6', '⌕', 'ဈေးကွက် စောင့်ကြည့်သူ', 'ဈေးကြည့်နေသည်', `Crypto ${c.symbols.map(coin).join('/')} နဲ့ Forex/Gold ဈေးတွေ စောင့်ကြည့်နေပါတယ်။`, `Crypto prices ${Object.keys(S.prices ?? {}).length}/${c.symbols.length} · Forex ${fx.markets?.length ?? 0}/${fx.symbols?.length ?? 0}`, !S.markets?.some((m) => Number.isFinite(m.price))],
     ['STRATEGY AGENT', '#8b7cf6', '↗', 'Signal စစ်ဆေးသူ', 'Signal စစ်နေသည်', `${c.interval} ${c.strategy} signal ကို candle ပိတ်တိုင်း စစ်နေပါတယ်။`, analysis, false],
     ['RISK MANAGER', '#d99a06', '⛨', 'Risk ထိန်းချုပ်သူ', 'Limit စောင့်ကြည့်နေသည်', `Risk ${c.riskPct}%/trade (max 1%) · total open ≤2% · UTC daily ${c.dailyLossPct}% · leverage ${c.leverage}x`, `Crypto today ${day.trades ?? 0} · Forex today ${fxDay.trades ?? 0}${halted ? ' · HALTED' : ''}`, halted],
     ['PAPER EXECUTOR', '#16c784', '⚡', 'Paper Order လုပ်ဆောင်သူ', cryptoPos + fxPos ? 'Position ထိန်းနေသည်' : 'Signal စောင့်နေသည်', cryptoPos + fxPos ? `Open paper position ${cryptoPos + fxPos} ခု ထိန်းနေပါတယ်။` : 'Signal တွေ့ရင် paper position ဖွင့်ဖို့ စောင့်နေပါတယ်။', `Crypto open ${cryptoPos} · Forex/Gold open ${fxPos}`, false],
     ['REPORTER', '#4da3ff', '🎙', 'အစီရင်ခံသူ', 'မှတ်တမ်းတင်နေသည်', 'Heartbeat, journal နဲ့ analysis log ကို မှတ်တမ်းတင်နေပါတယ်။', `Heartbeat ${ageText(S.bot.heartbeatAge)} · ${mmt(S.now)}`, !!errors],
+    ['MUSE AGENT', '#e879f9', '✦', 'Muse ကိုယ်တိုင်', 'Muse စစ်ဆေးနေသည်', 'Muse ကိုယ်တိုင် Crypto/Forex analysis နဲ့ risk ကို စစ်ဆေးပြီး Paper-only အကြံပေးနေပါတယ်။ Live order မတင်ပါ။', `Crypto: ${cryptoAnalysis}\nForex: ${forexAnalysis}\nHeartbeat ${ageText(S.bot.heartbeatAge)}${next4h}`, halted || !!errors],
   ];
   const feedLines = (() => {
     const logs = S.log ?? [];
@@ -307,13 +312,13 @@ function renderAgents() {
     <span class="pill ${mode === 'working' ? 'ok' : mode === 'alert' ? 'bad' : ''}"><span class="dot"></span>${mode === 'working' ? 'Live' : mode === 'alert' ? 'Needs attention' : 'Sleeping'}</span></div>
     <div class="agents">
     ${agents.map(([role, color, icon, name, status, task, detail, alert]) => `
-      <article class="agent ${alert && mode !== 'sleeping' ? 'alert' : ''}">
+      <article class="agent ${role === 'MUSE AGENT' ? 'muse' : ''} ${alert && mode !== 'sleeping' ? 'alert' : ''}">
         <div class="agent-top">${robotSvg(color, icon, alert && mode !== 'sleeping' ? 'alert' : mode)}
         <div><div class="role mono" style="color:${color}">${role}</div><div class="name">${name}</div>
         <span class="pill ${mode === 'working' && !alert ? 'ok' : alert && mode !== 'sleeping' ? 'bad' : ''}">${mode === 'sleeping' ? 'နားနေသည်' : alert ? 'သတိပေးချက်' : status}</span></div></div>
         <div class="task">${esc(task)}</div><div class="detail mono">${esc(detail)}</div>
       </article>`).join('')}
-      <article class="agent"><div class="role mono" style="color:var(--accent)">ACTIVITY FEED</div>
+      <article class="agent feed-card"><div class="role mono" style="color:var(--accent)">ACTIVITY FEED</div>
         <div class="name">နောက်ဆုံး လှုပ်ရှားမှုများ</div>
         <ul class="feed">${feedLines.length ? feedLines.map(([l, k], i) => `<li><span class="fdot ${/error|failed/i.test(l) ? 'err' : i === 0 && mode === 'working' ? 'new' : k}"></span><span class="mono">${esc(l)}</span></li>`).join('') : '<li>Log မရှိသေးပါ</li>'}</ul>
         <p class="hint">Crypto + FOREX log တွေက bot.log ကနေ တိုက်ရိုက်ပါ။</p></article>
