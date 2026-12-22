@@ -40,7 +40,8 @@ export function chartSvg(d, W = 1100, H = 640) {
   const n = d.now;
   const trend = n.trend === 'down' ? 'DOWNTREND (price below EMA200): only SHORT' : 'UPTREND (price above EMA200): only LONG';
   const pat = d.strategy === 'combo' || d.strategy === 'pattern';
-  const want = d.strategy === 'pattern' ? `waits for a chart pattern to break ${n.trend === 'down' ? 'DOWN' : 'UP'}`
+  const want = d.strategy === 'breakout4h' ? 'waits for 4H Donchian-20 breakout'
+    : d.strategy === 'pattern' ? `waits for a chart pattern to break ${n.trend === 'down' ? 'DOWN' : 'UP'}`
     : (n.trend === 'down' ? 'waits for EMA20 to cross BELOW EMA50' : 'waits for EMA20 to cross ABOVE EMA50') + (pat ? ' or a pattern breakout' : '');
   const S = d.signal;
   text(24, 36, `${d.symbol}  ·  ${d.interval}  ·  ${d.strategy}`, { size: 22, fill: C.text, weight: 700 });
@@ -67,7 +68,7 @@ export function chartSvg(d, W = 1100, H = 640) {
   leg((x, y) => o.push(`<circle cx="${x + 8}" cy="${y}" r="5" fill="${C.text}"/>`), 'Entry');
   if (d.events.some((e) => e.pattern)) leg(lineLeg(C.muted), 'Pattern');
   leg(lineLeg(C.sl, '5 4'), 'SL');
-  if ((d.trades ?? []).some((t) => t.tp)) leg(lineLeg(C.tp, '5 4'), 'TP');
+  if (d.strategy !== 'breakout4h' && (d.trades ?? []).some((t) => t.tp)) leg(lineLeg(C.tp, '5 4'), d.strategy === 'breakout4h' ? '10-candle exit' : 'TP');
   leg((x, y) => o.push(`<path d="M${x + 3},${y - 5}L${x + 13},${y + 5}M${x + 3},${y + 5}L${x + 13},${y - 5}" stroke="${C.text}" stroke-width="2.5" stroke-linecap="round"/>`), 'Exit');
 
   // plot
@@ -75,9 +76,15 @@ export function chartSvg(d, W = 1100, H = 640) {
   const t0 = ks[0].t, t1 = ks.at(-1).t;
   const trades = (d.trades ?? []).filter((t) => (t.exitT ?? Infinity) >= t0);
   const vals = ks.flatMap((k) => [k.h, k.l, k.e20, k.e50, k.e200]).filter(Number.isFinite);
-  for (const t of trades) vals.push(t.entry, t.sl, ...(t.tp ? [t.tp] : []));
-  if (d.position) vals.push(d.position.entry, d.position.sl);
-  if (d.signal) vals.push(d.signal.entry, d.signal.sl, ...d.signal.tps.map(([, v]) => v));
+  // Scale from candles/EMAs only. Breakout/trailing strategies use a far-away
+  // sentinel TP (e.g. entry +/- 100xATR, sometimes negative); including it
+  // crushed the whole chart into a thin band. Only near-price levels may
+  // widen the scale a little.
+  const cLo = Math.min(...vals), cHi = Math.max(...vals), cSpan = cHi - cLo || 1;
+  const near = (v) => Number.isFinite(v) && v > 0 && v >= cLo - cSpan * 0.35 && v <= cHi + cSpan * 0.35;
+  for (const t of trades) vals.push(...[t.entry, t.sl, t.tp].filter(near));
+  if (d.position) vals.push(...[d.position.entry, d.position.sl].filter(near));
+  if (d.signal) vals.push(...[d.signal.entry, d.signal.sl, ...d.signal.tps.map(([, v]) => v)].filter(near));
   let lo = Math.min(...vals), hi = Math.max(...vals);
   const pad = (hi - lo) * 0.07; lo -= pad; hi += pad;
   const x = (t) => m.l + ((t - t0) / (t1 - t0)) * (W - m.l - m.r);
@@ -110,15 +117,15 @@ export function chartSvg(d, W = 1100, H = 640) {
     t.path.forEach(([tt, v], i) => { sd += `${i ? 'L' : 'M'}${x(tt).toFixed(1)},${y(v).toFixed(1)}L${x(Math.min(tt + bar, end)).toFixed(1)},${y(v).toFixed(1)}`; });
     o.push(`<path d="${sd}" fill="none" stroke="${C.sl}" stroke-width="2" stroke-dasharray="6 4"/>`);
     o.push(`<line x1="${x(t.entryT)}" x2="${x(end)}" y1="${y(t.entry)}" y2="${y(t.entry)}" stroke="${C.text2}" stroke-width="1.2" stroke-dasharray="2 4"/>`);
-    if (t.tp) o.push(`<line x1="${x(t.entryT)}" x2="${x(end)}" y1="${y(t.tp)}" y2="${y(t.tp)}" stroke="${C.tp}" stroke-width="2" stroke-dasharray="6 4"/>`);
+    if (near(t.tp)) o.push(`<line x1="${x(t.entryT)}" x2="${x(end)}" y1="${y(t.tp)}" y2="${y(t.tp)}" stroke="${C.tp}" stroke-width="2" stroke-dasharray="6 4"/>`);
     o.push(`<circle cx="${x(t.entryT)}" cy="${y(t.entry)}" r="6" fill="${C.text}" stroke="${C.surface}" stroke-width="2.5"/>`);
-    if (t.entryT >= t0) text(x(t.entryT) + 8, y(t.sl) + (t.side === 'long' ? 16 : -7), `SL ${pf(t.sl)}`, { size: 12 });
+    if (t.entryT >= t0) text(Math.min(Math.max(x(t.entryT) + 8, m.l + 4), W - m.r - 110), y(t.sl) + (t.side === 'long' ? 16 : -7), `SL ${pf(t.sl)}`, { size: 12 });
     if (t.exitT) {
       const ex = x(t.exitT), ey = y(t.exit);
       o.push(`<path d="M${ex - 6},${ey - 6}L${ex + 6},${ey + 6}M${ex - 6},${ey + 6}L${ex + 6},${ey - 6}" stroke="${C.text}" stroke-width="2.5" stroke-linecap="round"/>`);
     }
-    const label = `${t.R >= 0 ? '+' : ''}${t.R.toFixed(1)}R${t.exitT ? '' : ' (open)'}`;
-    text(Math.min(x(end), W - m.r - 80) - 4, y(t.exit) + (t.side === 'long' ? -12 : 22), label, { size: 15, fill: C.text, anchor: 'end', weight: 700 });
+    const label = `Sim ${t.R >= 0 ? '+' : ''}${t.R.toFixed(1)}R${t.exitT ? '' : ' (open)'}`;
+    text(Math.max(m.l + 90, Math.min(x(end), W - m.r - 8)) - 4, y(t.exit) + (t.side === 'long' ? -12 : 22), label, { size: 15, fill: C.text, anchor: 'end', weight: 700 });
   }
   // chart patterns: the two lines that price broke out of, with the pattern's name
   for (const e of d.events) {
