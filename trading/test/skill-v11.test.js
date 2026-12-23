@@ -88,6 +88,26 @@ test('breakout4h: Donchian20 excludes signal candle, ATR stop, 10-candle exit tr
   assert.equal(channelExitAt(x, 41, 'long'), null);
 });
 
+test('reverse signals: future Long flips to Short, exit trigger flips, paper-only config', () => {
+  const ks = breakoutSeries();
+  const x = prepare(ks);
+  const sig = signalAt('breakout4h', x, 30, { allowShort: true, feePct: 0.05, reverseSignals: true });
+  assert.equal(sig.side, 'short');
+  assert.equal(sig.stopDist, 2 * x.atr[30]); // same SL distance, mirrored by caller
+  assert.equal(sig.exitChannel, 10);
+  assert.equal(sig.exitTrigger, 101); // prior-10 highest high, signal candle excluded
+  assert.match(sig.reason, /REVERSE test: original LONG signal flipped to SHORT/);
+  // Spot cannot take the flipped short.
+  assert.equal(signalAt('breakout4h', x, 30, { allowShort: false, feePct: 0.05, reverseSignals: true }), null);
+  // Config: reverse is paper-only.
+  process.env.REVERSE_SIGNALS = 'true';
+  try {
+    assert.equal(loadConfig({}).reverseSignals, true);
+    assert.throws(() => loadConfig({ mode: 'live' }), /REVERSE_SIGNALS is paper-only/);
+  } finally { delete process.env.REVERSE_SIGNALS; }
+  assert.equal(loadConfig({}).reverseSignals, false);
+});
+
 test('backtest breakout4h: next-open entry/exit, costs, holdout, funding', () => {
   const ks = breakoutSeries();
   const cfg = {

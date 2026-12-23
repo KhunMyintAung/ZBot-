@@ -61,6 +61,9 @@ export function loadConfig(flags = {}) {
     maxOpen: Number(flags['max-open'] ?? num('MAX_OPEN_POSITIONS', 4)),
     interval: String(flags.interval ?? str('INTERVAL', '1h')),
     strategy: String(flags.strategy ?? str('STRATEGY', 'regime')).toLowerCase(),
+    // Owner reverse test: flip future signal sides (Long->Short, Short->Long).
+    // Paper only; existing open positions are never flipped.
+    reverseSignals: bool('REVERSE_SIGNALS', false),
     days: Number(flags.days ?? num('BACKTEST_DAYS', 730)),
 
     riskPct: Number(flags.risk ?? num('RISK_PCT', 0.5)), // Skill v1.1 default 0.50%, max 1%
@@ -158,6 +161,7 @@ function validate(c) {
   if (!c.forexSymbols.length || c.forexSymbols.some((x) => !forexSupported.has(x))) errs.push('FOREX_SYMBOLS must be a comma list of EURUSD, GBPUSD, USDJPY, AUDUSD, XAUUSD');
   if (new Set(c.forexSymbols).size !== c.forexSymbols.length) errs.push('FOREX_SYMBOLS contains duplicates');
   if (!(Number.isFinite(c.feePct) && c.feePct >= 0 && Number.isFinite(c.slippagePct) && c.slippagePct >= 0 && Number.isFinite(c.spreadPct) && c.spreadPct >= 0)) errs.push('FEE_PCT, SLIPPAGE_PCT and SPREAD_PCT must be non-negative numbers');
+  if (c.reverseSignals && c.mode !== 'paper') errs.push('REVERSE_SIGNALS is paper-only (owner reverse test); MODE must be paper');
   if (c.strategy === 'breakout4h' && c.mode !== 'paper') errs.push('STRATEGY=breakout4h is paper-only (Bot 4H Breakout); MODE must be paper');
   if (c.strategy === 'breakout4h' && c.interval !== '4h') errs.push('STRATEGY=breakout4h requires INTERVAL=4h');
   if (c.strategy === 'breakout4h' && c.market !== 'futures') errs.push('STRATEGY=breakout4h requires MARKET=futures (USD-M perpetuals)');
