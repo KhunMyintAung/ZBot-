@@ -230,10 +230,24 @@ export function signalAt(name, x, i, cfg) {
   const fn = STRATS[name];
   if (!fn) throw new Error(`Unknown strategy "${name}". Use one of: ${STRATEGY_NAMES.join(', ')}`);
   if (i < (name === 'breakout4h' ? 21 : WARMUP)) return null;
-  const s = fn(x, i, cfg);
+  let s = fn(x, i, cfg);
   if (!s) return null;
-  if (s.side === 'short' && !cfg.allowShort) return null; // spot = long only
   if (!(s.stopDist > 0 && s.tpDist > 0)) return null;
+  // Owner-requested reverse test (paper only, enforced in config): flip the
+  // side of FUTURE signals only. Existing positions keep their stored side
+  // and exit rules. SL/TP distances stay the same, mirrored by the caller;
+  // a channel exit trigger flips to the opposite 10-candle channel.
+  if (cfg.reverseSignals) {
+    const side = s.side === 'long' ? 'short' : 'long';
+    s = {
+      ...s,
+      side,
+      ...(s.exitChannel ? { exitTrigger: channelTrigger(x, i, side) } : {}),
+      reason: `REVERSE test: original ${s.side.toUpperCase()} signal flipped to ${side.toUpperCase()} — ${s.reason}`,
+    };
+    if (s.exitChannel && !Number.isFinite(s.exitTrigger)) return null;
+  }
+  if (s.side === 'short' && !cfg.allowShort) return null; // spot = long only
   // Stops tighter than 1 ATR get hit by noise and fees eat the profit.
   if (s.stopDist < x.atr[i]) return null;
   // Skip trades where round-trip fees would eat more than 15% of the risk.
