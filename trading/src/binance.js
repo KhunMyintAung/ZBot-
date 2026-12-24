@@ -250,6 +250,16 @@ export class Binance {
     return this.signed('GET', endpoint, { symbol, origClientOrderId: clientOrderId });
   }
 
+  futuresOrder(symbol, { orderId, clientOrderId }) {
+    return this.signed('GET', '/fapi/v1/order', {
+      symbol, ...(orderId ? { orderId } : { origClientOrderId: clientOrderId }),
+    });
+  }
+
+  futuresAlgoOrder({ algoId, clientAlgoId }) {
+    return this.signed('GET', '/fapi/v1/algoOrder', algoId ? { algoId } : { clientAlgoId });
+  }
+
   spotOpenOrders(symbol) {
     return this.signed('GET', '/api/v3/openOrders', symbol ? { symbol } : {});
   }

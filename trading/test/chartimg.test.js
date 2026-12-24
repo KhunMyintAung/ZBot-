@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { Resvg } from '@resvg/resvg-js';
 import { chartSvg } from '../src/chartimg.js';
 
 test('breakout sentinel TP does not crush chart scale', () => {
@@ -16,4 +17,35 @@ test('breakout sentinel TP does not crush chart scale', () => {
   assert.match(svg, /Donchian-20 breakout/);
   assert.doesNotMatch(svg, /-50,?000/);
   assert.doesNotMatch(svg, /150,000/);
+});
+
+test('renders Paper signal charts with near and far prices without drawing off-canvas levels', () => {
+  const t0 = Date.UTC(2026, 10, 1);
+  const candles = Array.from({ length: 120 }, (_, i) => ({
+    t: t0 + i * 4 * 3600e3, o: 74000 + i, h: 74200 + i, l: 73800 + i, c: 74040 + i,
+    e20: 74020 + i, e50: 73990 + i, e200: 73850 + i,
+  }));
+  const chart = {
+    symbol: 'BTCUSDT', interval: '4h', strategy: 'combo', candles, events: [], trades: [],
+    now: { trend: 'up', gapPct: 0.05, nextBarAt: t0 + 120 * 4 * 3600e3 },
+  };
+  const pngSignature = '89504e470d0a1a0a';
+  const render = (svg) => new Resvg(svg, { font: { loadSystemFonts: true, defaultFontFamily: 'DejaVu Sans' } }).render().asPng();
+
+  const near = chartSvg({ ...chart, signal: { side: 'long', entry: 74080, sl: 73900, tps: [['TP', 74250]] } });
+  assert.match(near, /stroke="#3f82f5" stroke-width="2"\/>/);
+  assert.doesNotMatch(near, /Outside chart range/);
+  assert.equal(render(near).subarray(0, 8).toString('hex'), pngSignature);
+
+  for (const entry of [100, 1e12]) {
+    const signal = { side: 'long', entry, sl: entry * 0.98, tps: [['TP', entry * 1.04]] };
+    const far = chartSvg({ ...chart, signal });
+    assert.match(far, /Outside chart range: Entry · SL · TP/);
+    assert.doesNotMatch(far, /stroke="#3f82f5" stroke-width="2"\/>/);
+    assert.equal(render(far).subarray(0, 8).toString('hex'), pngSignature);
+  }
+
+  const open = chartSvg({ ...chart, position: { entry: 100, sl: 98 } });
+  assert.match(open, /Outside chart range: Bot entry 100\.000 · Bot SL 98\.000/);
+  assert.equal(render(open).subarray(0, 8).toString('hex'), pngSignature);
 });

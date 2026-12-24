@@ -147,8 +147,8 @@ details.fold{margin-top:12px}details.fold>summary{cursor:pointer;font-weight:600
 </section>
 
 <section class="card" id="secEquity">
-  <div class="head"><div><h2>Equity / Backtest</h2><p class="hint" id="eqHint"></p></div>
-  <div class="seg" role="group" aria-label="Data source"><button data-src="paper">Paper</button><button data-src="backtest">Backtest</button></div></div>
+  <div class="head"><div><h2 id="eqTitle">Equity / Backtest</h2><p class="hint" id="eqHint"></p></div>
+  <div class="seg" role="group" aria-label="Data source"><button data-src="journal" id="journalSource">Trade history</button><button data-src="backtest">Backtest</button></div></div>
   <div id="btMeta"></div>
   <div class="chart" id="eqChart"></div>
   <p class="hint" id="barHint"></p><div class="chart" id="barChart"></div>
@@ -373,7 +373,8 @@ function renderCrypto() {
     if (confirm(`${coin(b.dataset.close)} Position ကို Market ဈေးနဲ့ ပိတ်မှာ သေချာလား?` + (c.mode === 'live' ? '\n\n⚠️ LIVE: ငွေအစစ်ပါ။' : ''))) post('/api/close', { symbol: b.dataset.close });
   }));
   const rows = [...(S.journal ?? [])].sort((a, b) => Date.parse(b.closed) - Date.parse(a.closed));
-  $('cryptoJournal').innerHTML = sectionHead('Crypto ပိတ်ပြီးသား Trade များ', rows.length + ' closed')
+  const estimate = c.mode === 'paper' ? '' : ' · P&L ခန့်မှန်း' + (c.market === 'futures' ? ' · Funding မပါ' : '');
+  $('cryptoJournal').innerHTML = sectionHead('Crypto ပိတ်ပြီးသား Trade များ', rows.length + ' closed' + estimate)
     + journalCard(rows, 'USDT', () => 2);
 }
 
@@ -431,27 +432,32 @@ function renderAdvanced() {
   $('sub').textContent = `${c.mode.toUpperCase()} · ${c.market} · ${c.symbols.map(coin).join(' · ')} · ${c.strategy} · ${c.interval} · Risk ${c.riskPct}% (max 1) · Total open ≤2% · UTC daily ${c.dailyLossPct}% · Leverage ${c.leverage}x · updated ${mmt(S.now)}`;
   $('btnLogout').hidden = !S.authOn;
   renderControls();
-  if (!src) src = S.journal.length ? 'paper' : 'backtest';
+  const paper = c.mode === 'paper';
+  const modeLabel = paper ? 'Paper' : c.mode === 'live' ? 'Live' : 'Testnet';
+  $('journalSource').textContent = modeLabel;
+  if (!src) src = S.journal.length ? 'journal' : 'backtest';
   document.querySelectorAll('.seg button[data-src]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.src === src)));
-  const data = src === 'paper' ? paperCurve() : backtestCurve();
+  const showJournal = src === 'journal';
+  const data = showJournal ? journalCurve(S.journal, paper ? c.startBalance : 0) : backtestCurve();
+  $('eqTitle').textContent = showJournal && !paper ? `${modeLabel} · Cumulative P&L estimate` : 'Equity / Backtest';
   const meta = BT?.meta;
   $('btMeta').innerHTML = src === 'backtest' ? (meta ? `<div class="bt-warn ${meta.ready ? 'ok' : ''}">
       <b>${esc(meta.verdict)}</b> · ${esc(meta.strategy)} ${esc(meta.market)} ${esc(meta.interval)} · Data: ${esc(meta.dataSource)}<br>
       <span class="mono">${meta.trades} trades · win ${fmt(meta.winRatePct, 1)}% · PF ${fmt(meta.profitFactor)} · net ${money(meta.netPct)}% · max DD ${fmt(meta.maxDrawdownPct)}%</span>
       ${meta.warnings.map((w) => `<br>⚠️ ${esc(w)}`).join('')}</div>`
     : '<div class="bt-warn"><b>Backtest data မရှိသေးပါ။</b> Paper only — <span class="mono">node src/index.js backtest</span> run ပါ။ Testnet data ဆိုရင် live-ready အဖြစ် မယူပါနဲ့။</div>') : '';
-  $('eqHint').textContent = src === 'paper' ? `Paper · closed ${data.trades.length}` : (BT?.file ? `Backtest (${BT.file}) · ${BT.trades.length} trades` : '');
-  lineChart($('eqChart'), data.pts, data.start, src === 'paper' ? 'Paper closed trade မရှိသေးပါ။' : 'Backtest data မရှိသေးပါ။');
-  $('barHint').textContent = (src === 'paper' ? 'Paper' : 'Backtest') + ', realized USDT';
+  const estimate = !paper && c.market === 'futures' ? ' · Funding မပါ' : '';
+  $('eqHint').textContent = showJournal ? `${modeLabel} · closed ${data.trades.length}${estimate}` : (BT?.file ? `Backtest (${BT.file}) · ${BT.trades.length} trades` : '');
+  lineChart($('eqChart'), data.pts, data.start, showJournal ? 'ပိတ်ပြီးသား Trade မရှိသေးပါ။' : 'Backtest data မရှိသေးပါ။', $('eqTitle').textContent);
+  $('barHint').textContent = showJournal && !paper ? `${modeLabel} · estimated USDT${estimate}` : `${showJournal ? 'Paper' : 'Backtest'} · realized USDT`;
   barChart($('barChart'), c.symbols, data.trades);
 }
-function paperCurve() {
-  const start = S.config.startBalance;
-  const rows = [...S.journal].sort((a, b) => Date.parse(a.closed) - Date.parse(b.closed));
-  let eq = start;
+function journalCurve(journal, start) {
+  const rows = [...journal].sort((a, b) => Date.parse(a.closed) - Date.parse(b.closed));
+  let total = start;
   const pts = [];
   if (rows.length) pts.push({ t: Date.parse(rows[0].opened), v: start, label: 'Start' });
-  for (const r of rows) { eq += r.pnl; pts.push({ t: Date.parse(r.closed), v: eq, label: `${coin(r.symbol)} ${r.side} ${r.exit_reason}`, pnl: r.pnl }); }
+  for (const r of rows) { total += r.pnl; pts.push({ t: Date.parse(r.closed), v: total, label: `${coin(r.symbol)} ${r.side} ${r.exit_reason}`, pnl: r.pnl }); }
   return { pts, start, trades: rows.map((r) => ({ symbol: r.symbol, pnl: r.pnl, R: r.R })) };
 }
 function backtestCurve() {
@@ -479,11 +485,11 @@ function niceTicks(min, max, n = 4) {
   return ticks;
 }
 
-function lineChart(box, pts, start, emptyMsg) {
+function lineChart(box, pts, start, emptyMsg, label) {
   box.innerHTML = '';
   if (pts.length < 2) { box.innerHTML = `<div class="empty">${emptyMsg}</div>`; return; }
   const W = Math.max(box.clientWidth, 280), H = 260, m = { l: 56, r: 14, t: 10, b: 28 };
-  const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': 'Equity curve' }, box);
+  const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': label }, box);
   const t0 = pts[0].t, t1 = pts.at(-1).t;
   let lo = Math.min(start, ...pts.map((p) => p.v)), hi = Math.max(start, ...pts.map((p) => p.v));
   const pad = (hi - lo) * 0.08 || 10; lo -= pad; hi += pad;
