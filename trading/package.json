@@ -10,7 +10,7 @@
     "check": "node src/index.js check",
     "bot": "node src/index.js bot",
     "agent": "node src/index.js agent",
-    "test": "node --test test/production-safety.test.js test/skill-v11.test.js test/grok-skill.test.js test/signal-card.test.js"
+    "test": "node --test test/production-safety.test.js test/skill-v11.test.js test/grok-skill.test.js test/signal-card.test.js test/freemodel.test.js"
   },
   "engines": {
     "node": ">=21.7"

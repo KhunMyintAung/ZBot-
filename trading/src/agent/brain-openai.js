@@ -6,6 +6,7 @@ import { mmtDayKey as dayKey } from '../risk.js';
 import { log } from '../notify.js';
 import { TOOL_DEFS, runTool } from './tools.js';
 import { TINYFISH_TOOL_DEFS, tinyfishOn } from './tinyfish.js';
+import { FREEMODEL_TOOL_DEFS, freemodelOn } from './freemodel.js';
 import { memoryText } from './memory.js';
 import { SYSTEM } from './brain.js';
 
@@ -33,7 +34,7 @@ export class OpenAIBrain {
     this.effort = 'n/a';
     this.dailyUsd = dailyUsd;
     this.price = [priceIn, priceOut]; // USD per 1M tokens (set OPENAI_PRICE_IN / OPENAI_PRICE_OUT to match your model)
-    this.tools = [...TOOL_DEFS, ...(tinyfishOn() ? TINYFISH_TOOL_DEFS : [])].map(toFn);
+    this.tools = [...TOOL_DEFS, ...(tinyfishOn() ? TINYFISH_TOOL_DEFS : []), ...(freemodelOn() ? FREEMODEL_TOOL_DEFS : [])].map(toFn);
     this.messages = this.#load();
   }
 
@@ -74,7 +75,7 @@ export class OpenAIBrain {
 
   #request() {
     const memory = memoryText({ forAi: true });
-    const system = `${SYSTEM}\n- Web search here means tinyfish_search / read_page (there is no other web_search tool).${memory ? `\n\nLong-term memory (true facts saved earlier; use them):\n${memory}` : ''}`;
+    const system = `${SYSTEM}\n- Web search here means tinyfish_search / read_page (there is no other web_search tool).${freemodelOn() ? '\n- For crypto/news research, call freemodel_research. It uses FreeModel and current headlines. Information only.' : ''}${memory ? `\n\nLong-term memory (true facts saved earlier; use them):\n${memory}` : ''}`;
     return this.client.chat.completions.create({
       model: this.model,
       messages: [{ role: 'system', content: system }, ...this.messages],

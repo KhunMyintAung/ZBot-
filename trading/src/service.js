@@ -300,6 +300,7 @@ export const KEY_FIELDS = {
   XAI_API_KEY: { label: 'Grok API key (console.x.ai) – news/signal input, Muse verifies', re: /^xai-[A-Za-z0-9_-]{20,}$/ },
   ANTHROPIC_API_KEY: { label: 'Claude API key (console.anthropic.com)', re: /^sk-ant-[A-Za-z0-9_-]{20,}$/ },
   TINYFISH_API_KEY: { label: 'TinyFish API key (agent.tinyfish.ai)', re: /^[A-Za-z0-9_.-]{16,200}$/ },
+  FREEMODEL_API_KEY: { label: 'FreeModel API key (freemodel.in) – news/research only', re: /^[A-Za-z0-9_.-]{16,200}$/ },
   BINANCE_API_KEY: { label: 'Binance API key', re: /^[A-Za-z0-9]{32,128}$/ },
   BINANCE_API_SECRET: { label: 'Binance secret key', re: /^[A-Za-z0-9]{32,128}$/ },
 };
