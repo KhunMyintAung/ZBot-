@@ -20,6 +20,7 @@ for (const key of [
 
 const { loadConfig, STATE_DIR, DATA_DIR, ENV_FILE } = await import('../src/config.js');
 const { checkDay } = await import('../src/risk.js');
+const { cryptoJournalRows } = await import('../src/journal.js');
 const {
   accountFingerprint, bindAccount, validateFuturesPositions, inspectFuturesProtection,
   inspectSpotProtection, validateApiRestrictions, inspectSymbolConfigs,
@@ -215,12 +216,12 @@ test('symbol config inspection only auto-configures flat symbols', () => {
   assert.match(busy.errors[0], /will not change margin\/leverage/);
 });
 
-test('atomic JSON persistence writes valid state with restrictive permissions', () => {
+test('atomic JSON persistence writes valid state with restrictive POSIX permissions', () => {
   const dir = fs.mkdtempSync(path.join(TEST_ROOT, 'atomic-'));
   const file = path.join(dir, 'portfolio.json');
   writeJsonAtomic(file, { positions: {}, risk: 'ok' });
   assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { positions: {}, risk: 'ok' });
-  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  if (process.platform !== 'win32') assert.equal(fs.statSync(file).mode & 0o777, 0o600);
   assert.deepEqual(fs.readdirSync(dir), ['portfolio.json']);
 });
 
@@ -433,6 +434,70 @@ test('recordClose journaling is idempotent across crash recovery', async () => {
   assert.equal(second.match(/zbclose:/g).length, 1);
 });
 
+
+test('Futures journal uses the matched full protective fill instead of the latest quote', async () => {
+  const pos = longPos({ exits: { sl: { kind: 'algo', id: 30 }, tp: { kind: 'algo', id: 31 } } });
+  const state = { positions: { BTCUSDT: pos } };
+  const closedT = pos.entryT + 60_000;
+  const ex = {
+    async positionAmt() { return 0; },
+    async futuresOpenOrders() { return []; },
+    async futuresOpenAlgoOrders() { return []; },
+    async cancelAlgoOrder() {},
+    async futuresAlgoOrder({ algoId }) {
+      return { symbol: 'BTCUSDT', actualOrderId: algoId === 30 ? '501' : '' };
+    },
+    async futuresOrder(symbol, { orderId }) {
+      assert.equal(symbol, 'BTCUSDT');
+      assert.equal(orderId, '501');
+      return { symbol, side: 'SELL', status: 'FILLED', avgPrice: '94.50', executedQty: '0.010', updateTime: closedT };
+    },
+  };
+  await managePosition({ ...baseCfg, strategy: 'combo' }, ex, rules.BTCUSDT, state, () => {}, 97);
+  assert.equal(state.positions.BTCUSDT, undefined);
+  assert.equal(pos.closing.exit, 94.5);
+  assert.equal(pos.closing.why, 'SL');
+  assert.equal(pos.closing.closedT, closedT);
+  assert.equal(pos.closing.exitEstimated, false);
+  const lastRow = cryptoJournalRows(fs.readFileSync(path.join(STATE_DIR, 'journal.csv'), 'utf8')).at(-1);
+  assert.equal(lastRow.exit_vwap, '94.5');
+  assert.match(lastRow.notes, /P&L uses estimated fees · Funding not included/);
+  assert.doesNotMatch(lastRow.notes, /Exit price estimated/);
+});
+
+test('Futures journal labels the quote as estimated if the tracked fill is only partial', async () => {
+  const pos = longPos({ exits: { sl: { kind: 'order', id: 30 } } });
+  const state = { positions: { BTCUSDT: pos } };
+  const ex = {
+    async positionAmt() { return 0; },
+    async futuresOpenOrders() { return []; },
+    async futuresOpenAlgoOrders() { return []; },
+    async cancelOrder() {},
+    async futuresOrder(symbol) {
+      return { symbol, side: 'SELL', status: 'FILLED', avgPrice: '94.50', executedQty: '0.005' };
+    },
+  };
+  await managePosition({ ...baseCfg, strategy: 'combo' }, ex, rules.BTCUSDT, state, () => {}, 97);
+  assert.equal(pos.closing.exit, 97);
+  assert.equal(pos.closing.why, 'closed on exchange');
+  assert.equal(pos.closing.exitEstimated, true);
+  const lastRow = cryptoJournalRows(fs.readFileSync(path.join(STATE_DIR, 'journal.csv'), 'utf8')).at(-1);
+  assert.match(lastRow.notes, /Exit price estimated/);
+});
+
+test('paper close signal uses net P&L when a favorable move does not cover fees', async (t) => {
+  let message;
+  t.mock.method(globalThis, 'fetch', async (_url, options) => {
+    message = JSON.parse(options.body).text;
+    return Response.json({ ok: true });
+  });
+  const cfg = { ...baseCfg, mode: 'paper', telegramToken: 'mock-token', telegramGroupId: 'mock-group', groupShare: 'trades' };
+  const state = { positions: { BTCUSDT: longPos() }, paperEquity: 1000 };
+  const closed = await recordClose(cfg, state, () => {}, { exit: 100.05, why: 'manual' });
+  assert.ok(closed.pnl < 0);
+  assert.match(message, /အရှုံးနဲ့ ပိတ်ပြီ/);
+  assert.match(message, /ဈေးရွေ့လျားမှု \+0\.05% · P&L -0\.05%/);
+});
 
 test('Forex paper helpers normalize Yahoo bars and size/convert PnL in USD', () => {
   const result = {

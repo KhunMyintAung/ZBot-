@@ -115,9 +115,15 @@ export function journal(cfg, t) {
   // deleting the saved position, recovery calls journal() again with this ID.
   if (t.closeId && fs.readFileSync(journalFile, 'utf8').includes(`[zbclose:${t.closeId}]`)) return false;
   const reason = `${t.reason ?? ''}${t.closeId ? ` [zbclose:${t.closeId}]` : ''}`;
+  const exitReason = [
+    t.why,
+    t.exitEstimated ? 'Exit price estimated' : null,
+    cfg.mode !== 'paper' ? 'P&L uses estimated fees' : null,
+    cfg.mode !== 'paper' && cfg.market === 'futures' ? 'Funding not included' : null,
+  ].filter(Boolean).join(' · ');
   const row = [
     new Date(t.entryT).toISOString(), new Date(t.closedT ?? Date.now()).toISOString(), cfg.mode, cfg.market, cfg.symbol, cfg.strategy,
-    t.side, t.entry, t.exit ?? '', t.qty, t.sl, t.tp, t.pnl?.toFixed(4) ?? '', t.R?.toFixed(2) ?? '', t.why ?? '',
+    t.side, t.entry, t.exit ?? '', t.qty, t.sl, t.tp, t.pnl?.toFixed(4) ?? '', t.R?.toFixed(2) ?? '', exitReason,
     `"${reason.replace(/"/g, "'").replace(/[\r\n]+/g, ' ')}"`,
   ];
   fs.appendFileSync(journalFile, row.join(',') + '\n', { mode: 0o600 });

@@ -73,7 +73,7 @@ export function reasonMm(reason) {
 export function whyMm(why) {
   const w = String(why ?? '');
   if (w === 'SL') return '🛑 ရှုံးရင်ထွက်မယ့် ဈေး (Stop-loss) ကို ထိလို့ ပိတ်လိုက်တယ်';
-  if (w === 'TRAIL') return '🔒 နောက်ကလိုက်ရွှေ့ထားတဲ့ Stop-loss ထိလို့ အမြတ်သိမ်းပြီး ပိတ်လိုက်တယ်';
+  if (w === 'TRAIL') return '🔒 Trailing stop ထိလို့ ပိတ်လိုက်တယ်';
   if (w === 'TP') return '🎯 အမြတ်ယူဈေး (Take-profit) ရောက်လို့ ပိတ်လိုက်တယ်';
   if (w === 'manual') return '✋ ကိုယ်တိုင် ပိတ်ခိုင်းလို့';
   if (/exchange/i.test(w)) return 'Binance ပေါ်မှာ ပိတ်သွားပြီ';
@@ -128,18 +128,22 @@ export function openMm({ mode, symbol, side, entry, sl, tps, trailing, qty, risk
 }
 
 // Owner alert when a position closes.
-export function closeMm({ mode, symbol, side, entry, exit, pnl, why, sl = null, tp = null, exitTrigger = null }) {
+export function closeMm({ mode, symbol, side, entry, exit, pnl, why, market, exitEstimated = false, sl = null, tp = null, exitTrigger = null }) {
   const coin = coinOf(symbol);
-  const win = pnl >= 0;
+  const estimatedPnl = mode === 'live' || mode === 'testnet' || exitEstimated;
+  const outcome = estimatedPnl ? 'ပိတ်ပြီ' : pnl > 0 ? '✅ အမြတ်နဲ့ ပိတ်ပြီ'
+    : pnl < 0 ? '❌ အရှုံးနဲ့ ပိတ်ပြီ' : 'အရှုံးအမြတ် မရှိဘဲ ပိတ်ပြီ';
   return [
-    `${win ? '✅ အမြတ်နဲ့' : '❌ အရှုံးနဲ့'} ပိတ်ပြီ – ${coin} ${sideMm(side)}`,
+    `${outcome} – ${coin} ${sideMm(side)}`,
     '',
     `ဘာကြောင့် ပိတ်လဲ: ${whyMm(why)}`,
-    `📍 Entry: ${priceStr(entry)} → Exit: ${priceStr(exit)}`,
+    `📍 Entry: ${priceStr(entry)} → Exit${exitEstimated ? ' (ခန့်မှန်း)' : ''}: ${priceStr(exit)}`,
     sl != null ? `🛑 Stop Loss: ${priceStr(sl)}` : null,
     exitTrigger != null ? `🎯 10-candle exit trigger: ${priceStr(exitTrigger)} (10-candle exit)` : tp != null ? `🎯 TP1: ${priceStr(tp)}` : null,
     `🕐 ${mmtTime()}`,
-    `${win ? '💰 အမြတ်' : '💸 အရှုံး'}: ${win ? '+' : ''}${n(pnl)} USDT`,
+    `${estimatedPnl ? 'P&L ခန့်မှန်းချက်' : pnl >= 0 ? '💰 အမြတ်' : '💸 အရှုံး'}: ${pnl > 0 ? '+' : ''}${n(pnl)} USDT`,
+    mode === 'live' || mode === 'testnet'
+      ? `Fee ကို ခန့်မှန်းတွက်ထားပါတယ်${market === 'futures' ? ' · Funding မပါ' : ''}` : null,
     '',
     modeMm(mode),
   ].join('\n');

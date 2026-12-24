@@ -82,6 +82,40 @@ async function cancelExitRefs(cfg, ex, refs) {
 
 const trackedExitRefs = (pos) => Object.values(pos?.exits ?? {}).filter(Boolean);
 
+function confirmedFuturesClose(order, symbol, pos) {
+  const qty = Number(pos.originalQty ?? pos.qty);
+  const filled = Number(order?.executedQty);
+  const exit = Number(order?.avgPrice);
+  const side = pos.side === 'long' ? 'SELL' : 'BUY';
+  if (order?.status !== 'FILLED' || order.symbol !== symbol || order.side !== side) return null;
+  if (!(qty > 0 && filled > 0 && Number.isFinite(exit) && exit > 0)) return null;
+  if (Math.abs(filled - qty) > Math.max(qty * 1e-8, 1e-12)) return null;
+  const closedT = Number(order.updateTime);
+  return {
+    exit, qty: filled,
+    ...(Number.isFinite(closedT) && closedT >= pos.entryT ? { closedT } : {}),
+  };
+}
+
+async function trackedFuturesClose(cfg, ex, pos) {
+  const refs = Object.entries(pos.exits ?? {}).filter(([, ref]) => ref?.id || ref?.clientId);
+  const results = await Promise.allSettled(refs.map(async ([key, ref]) => {
+    let orderId = ref.id;
+    if (ref.kind === 'algo') {
+      const algo = await ex.futuresAlgoOrder({ algoId: ref.id, clientAlgoId: ref.clientId });
+      if (algo?.symbol !== cfg.symbol || !/^[1-9]\d*$/.test(String(algo.actualOrderId))) return null;
+      orderId = algo.actualOrderId;
+    }
+    const order = await ex.futuresOrder(cfg.symbol, { orderId, clientOrderId: ref.clientId });
+    const close = confirmedFuturesClose(order, cfg.symbol, pos);
+    if (!close) return null;
+    const trailingGain = pos.trailAtr && (pos.side === 'long' ? close.exit > pos.entry : close.exit < pos.entry);
+    return { ...close, why: key === 'tp' ? 'TP' : trailingGain ? 'TRAIL' : 'SL' };
+  }));
+  const matches = results.filter((result) => result.status === 'fulfilled' && result.value);
+  return matches.length === 1 ? matches[0].value : null;
+}
+
 // Place protective exits without mutating pos. The caller commits the returned
 // refs to state only after Binance accepts them. If a later exit fails, exits
 // placed by this call are rolled back so a retry cannot duplicate protection.
@@ -733,7 +767,7 @@ export async function recordClose(cfg, state, save, closed) {
       exit,
       qty,
       why: closed.why ?? 'closed',
-      closedT: Date.now(),
+      closedT: closed.closedT ?? Date.now(),
       pnl,
       R: pnl / p.riskAmt,
       exitEstimated: closed.exitEstimated === true,
@@ -750,14 +784,23 @@ export async function recordClose(cfg, state, save, closed) {
 
   await alert(cfg, closeMm({
     mode: cfg.mode, symbol: s, side: snapshot.side, entry: snapshot.entry,
-    exit: closing.exit, pnl: closing.pnl, why: closing.why,
+    exit: closing.exit, pnl: closing.pnl, why: closing.why, market: cfg.market,
+    exitEstimated: closing.exitEstimated,
     sl: snapshot.sl, tp: snapshot.exitChannel ? null : snapshot.tp,
     exitTrigger: snapshot.exitChannel ? snapshot.exitTrigger : null,
   }));
   const dir = snapshot.side === 'long' ? 1 : -1;
   const pct = ((closing.exit - snapshot.entry) / snapshot.entry) * dir * 100;
-  await groupSignal(cfg, `${pct >= 0 ? '✅ အမြတ်နဲ့' : '❌ အရှုံးနဲ့'} ပိတ်ပြီ – ${s.replace(/USDT$/, '')} ${sideMm(snapshot.side)}\n${whyMm(closing.why)}\n`
-    + `ဝင်ဈေး ${priceStr(snapshot.entry)} → ထွက်ဈေး ${priceStr(closing.exit)}\nဈေး ${pct >= 0 ? '+' : ''}${pct.toFixed(2)}% ${pct >= 0 ? 'အမြတ်ဘက်' : 'အရှုံးဘက်'} ရွေ့ခဲ့တယ်`);
+  const estimatedPnl = cfg.mode !== 'paper' || closing.exitEstimated;
+  const outcome = estimatedPnl ? 'ပိတ်ပြီ'
+    : closing.pnl > 0 ? '✅ အမြတ်နဲ့ ပိတ်ပြီ' : closing.pnl < 0 ? '❌ အရှုံးနဲ့ ပိတ်ပြီ' : 'အရှုံးအမြတ် မရှိဘဲ ပိတ်ပြီ';
+  const exitLabel = closing.exitEstimated ? 'ထွက်ဈေး (ခန့်မှန်း)' : 'ထွက်ဈေး';
+  const pnlLabel = estimatedPnl ? 'P&L ခန့်မှန်းချက်' : 'P&L';
+  const pnlPct = (closing.pnl / (snapshot.entry * closing.qty)) * 100;
+  const fundingNote = cfg.mode !== 'paper' && cfg.market === 'futures' ? ' · Funding မပါ' : '';
+  await groupSignal(cfg, `${outcome} – ${s.replace(/USDT$/, '')} ${sideMm(snapshot.side)}\n${whyMm(closing.why)}\n`
+    + `ဝင်ဈေး ${priceStr(snapshot.entry)} → ${exitLabel} ${priceStr(closing.exit)}\n`
+    + `ဈေးရွေ့လျားမှု ${pct >= 0 ? '+' : ''}${pct.toFixed(2)}% · ${pnlLabel} ${pnlPct >= 0 ? '+' : ''}${pnlPct.toFixed(2)}%${fundingNote}`);
   return closing;
 }
 
@@ -790,6 +833,7 @@ export async function managePosition(cfg, ex, rules, state, save, price) {
   if (cfg.market === 'futures') {
     const amt = await ex.positionAmt(s);
     if (Math.abs(amt) < rules.minQty) {
+      const confirmed = await trackedFuturesClose(cfg, ex, p);
       // Position closed on Binance (SL/TP/manual/liquidation). Cancel only
       // tracked/bot-owned leftover exits; never cancel manual orders blindly.
       try {
@@ -810,7 +854,7 @@ export async function managePosition(cfg, ex, rules, state, save, price) {
       if (inspection?.unknown?.length) {
         setReconcileBlock(state, save, s, 'unmanaged open order(s) remain after position closed');
       }
-      await recordClose(cfg, state, save, { exit: price, why: 'closed on exchange', exitEstimated: true });
+      await recordClose(cfg, state, save, confirmed ?? { exit: price, why: 'closed on exchange', exitEstimated: true });
       return;
     }
 
@@ -1022,12 +1066,14 @@ export async function manualClose(cfg, ex, rules, state, save) {
   await cancelExitRefs(cfg, ex, oldRefs);
   let amt = await ex.positionAmt(s);
   if (Math.abs(amt) < rules.minQty) {
-    return recordClose(cfg, state, save, { exit: price, why: 'manual', exitEstimated: true });
+    const confirmed = await trackedFuturesClose(cfg, ex, p);
+    return recordClose(cfg, state, save, confirmed ?? { exit: price, why: 'closed on exchange', exitEstimated: true });
   }
-  let exit = price;
+  let confirmed = null;
   try {
     const result = await ex.marketOrder(s, amt > 0 ? 'SELL' : 'BUY', Math.abs(amt), { reduceOnly: true });
-    exit = Number(result.avgPrice) || price;
+    confirmed = confirmedFuturesClose(result, s, p);
+    if (confirmed) confirmed.why = 'manual';
     amt = await ex.positionAmt(s);
     if (Math.abs(amt) >= rules.minQty) throw new Error(`${s} Futures position is still open (${amt}) after market close`);
   } catch (e) {
@@ -1046,11 +1092,12 @@ export async function manualClose(cfg, ex, rules, state, save) {
         e.message += `; restoring protective exits also failed: ${restoreError.message}`;
       }
     } else if (stillOpen !== null && Math.abs(stillOpen) < rules.minQty) {
-      return recordClose(cfg, state, save, { exit, why: 'manual', exitEstimated: exit === price });
+      confirmed ??= await trackedFuturesClose(cfg, ex, p);
+      return recordClose(cfg, state, save, confirmed ?? { exit: price, why: 'closed on exchange', exitEstimated: true });
     }
     throw e;
   }
-  return recordClose(cfg, state, save, { exit, why: 'manual' });
+  return recordClose(cfg, state, save, { exit: price, exitEstimated: !confirmed, ...confirmed, why: 'manual' });
 }
 
 // Never sit in a position without a stop: close the actual exchange position.
@@ -1068,10 +1115,11 @@ export async function emergencyClose(cfg, ex, rules, pos, why, { state = null, s
   catch (e) { cancelError = e; }
 
   let amt = await ex.positionAmt(s);
-  let exit = await ex.price(s);
+  const price = await ex.price(s);
+  let confirmed = null;
   if (Math.abs(amt) >= rules.minQty) {
     const result = await ex.marketOrder(s, amt > 0 ? 'SELL' : 'BUY', Math.abs(amt), { reduceOnly: true });
-    exit = Number(result.avgPrice) || exit;
+    confirmed = confirmedFuturesClose(result, s, pos);
     amt = await ex.positionAmt(s);
     if (Math.abs(amt) >= rules.minQty) {
       throw new Error(`Emergency close did not flatten ${s}; residual Futures position ${amt} remains. Reconcile it on Binance.`);
@@ -1082,7 +1130,8 @@ export async function emergencyClose(cfg, ex, rules, pos, why, { state = null, s
     // surfaced so the caller can park them in orphanExits and block entries.
     await cancelExitRefs(cfg, ex, trackedExitRefs(pos));
   }
-  return { exit, qty: pos.originalQty ?? pos.qty, why: 'emergency' };
+  confirmed ??= await trackedFuturesClose(cfg, ex, pos);
+  return { exit: price, exitEstimated: !confirmed, ...confirmed, why: 'emergency' };
 }
 
 export async function openPosition(cfg, ex, rules, state, save, price, equity, sig) {
