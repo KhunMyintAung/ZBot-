@@ -153,23 +153,29 @@ export function chartSvg(d, W = 1100, H = 640) {
     }
   }
 
-  // a new signal: entry, stop and targets across the chart, labels on the right
-  if (S) {
-    const rows = [[S.entry, 'Entry', C.entry], [S.sl, 'SL', C.sl], ...S.tps.map(([l, v]) => [v, l, C.tp])];
-    for (const [v, label, c] of rows) {
-      o.push(`<line x1="${m.l}" x2="${W - m.r}" y1="${y(v)}" y2="${y(v)}" stroke="${c}" stroke-width="2" stroke-dasharray="${label === 'Entry' ? '0' : '8 5'}"/>`);
-      o.push(`<rect x="${m.l + 4}" y="${y(v) - 21}" width="${label.length * 9 + 96}" height="19" rx="4" fill="${C.surface}" opacity="0.85"/>`);
-      text(m.l + 8, y(v) - 7, `${label} ${pf(v)}`, { size: 14, fill: c === C.entry ? C.text : c, weight: 700 });
+  // The scale stays with the candles. Keep prices outside that scale in text
+  // so the PNG renderer never receives projected off-canvas order geometry.
+  const levels = S
+    ? [[S.entry, 'Entry', C.entry], [S.sl, 'SL', C.sl], ...S.tps.map(([label, v]) => [v, label, C.tp])]
+    : d.position ? [[d.position.entry, 'Bot entry', C.entry], [d.position.sl, 'Bot SL', C.sl]] : [];
+  const outside = [];
+  for (const [v, label, color] of levels) {
+    if (!Number.isFinite(v) || v <= 0) continue;
+    if (v < lo || v > hi) {
+      outside.push(S ? label : `${label} ${pf(v)}`);
+      continue;
     }
-  }
 
-  // the bot's real open position
-  if (d.position && !S) {
-    for (const [v, label, c] of [[d.position.entry, 'Bot entry', C.entry], [d.position.sl, 'Bot SL', C.sl]]) {
-      o.push(`<line x1="${m.l}" x2="${W - m.r}" y1="${y(v)}" y2="${y(v)}" stroke="${c}" stroke-width="1.5" stroke-dasharray="8 4"/>`);
-      text(m.l + 6, y(v) - 6, `${label} ${pf(v)}`, { size: 13, fill: C.text });
+    const yy = y(v);
+    const labelY = Math.max(m.t + 15, yy - 7);
+    const dash = label === 'Entry' ? '' : ` stroke-dasharray="${S ? '8 5' : '8 4'}"`;
+    o.push(`<line x1="${m.l}" x2="${W - m.r}" y1="${yy}" y2="${yy}" stroke="${color}" stroke-width="${S ? 2 : 1.5}"${dash}/>`);
+    if (S) {
+      o.push(`<rect x="${m.l + 4}" y="${labelY - 14}" width="${label.length * 9 + 96}" height="19" rx="4" fill="${C.surface}" opacity="0.85"/>`);
     }
+    text(m.l + 8, labelY, `${label} ${pf(v)}`, { size: S ? 14 : 13, fill: !S || color === C.entry ? C.text : color, weight: S ? 700 : 400 });
   }
+  if (outside.length) text(m.l, m.t - 4, `Outside chart range: ${outside.join(' · ')}`, { size: 12 });
 
   // line-end labels
   const last = ks.at(-1);
