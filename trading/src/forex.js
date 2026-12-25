@@ -165,7 +165,7 @@ export async function runForexPaperTick(cfg = {}) {
     const pos = state.positions[market.symbol];
     const sig = pos ? null : signalAt(strategy, x, i, {
       allowShort: true,
-      reverseSignals: cfg.reverseSignals ?? false,
+      reverseSignals: (cfg.reverseSignals || cfg.reverseForexSignals) ?? false,
       feePct: 0.01,
       minRR: 1.5,
       minRRMeanrev: 1.0,
