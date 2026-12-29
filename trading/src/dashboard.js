@@ -22,7 +22,7 @@ const ghostCache = new Map();
 async function ghostData(symbol) {
   if (!GHOST_SYMBOLS.includes(symbol)) throw new Error(`${symbol} is not a Ghost Candle symbol`);
   const hit = ghostCache.get(symbol);
-  if (hit && Date.now() - hit.at < 5000) return hit.data;
+  if (hit && Date.now() - hit.at < 800) return hit.data;
   let source = (process.env.GHOST_DATA_SOURCE ?? 'live').toLowerCase() === 'testnet' ? 'testnet' : 'live';
   let raw;
   try {
@@ -294,7 +294,7 @@ export function startDashboard(_cfg, port = 8787) {
         if (req.method !== 'GET') return json(res, 405, { ok: false, error: 'GET only' }, cors);
         try {
           const data = await ghostData(String(url.searchParams.get('symbol') ?? 'ZECUSDT').toUpperCase());
-          res.writeHead(200, { 'content-type': 'application/json', ...cors });
+          res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store', ...cors });
           return res.end(JSON.stringify(data));
         } catch (e) { return json(res, 503, { ok: false, error: e.message }, cors); }
       }
