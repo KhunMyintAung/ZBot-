@@ -1,0 +1,10 @@
+[Unit]
+Description=Post ZBot Ghost Candle every 15 minutes
+
+[Timer]
+OnCalendar=*:0/15:20
+Persistent=false
+Unit=zbot-ghost.service
+
+[Install]
+WantedBy=timers.target

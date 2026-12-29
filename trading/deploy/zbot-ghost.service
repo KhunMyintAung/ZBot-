@@ -1,0 +1,13 @@
+[Unit]
+Description=ZBot Ghost Candle 15m Telegram post (analysis only)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=zbot
+WorkingDirectory=/opt/zbot/trading
+ExecStart=/usr/bin/node src/ghost-telegram.js
+UMask=0077
+NoNewPrivileges=true
+TimeoutStartSec=120
