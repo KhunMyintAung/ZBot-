@@ -115,6 +115,19 @@ export async function postGhostTelegram(cfg, {
   };
   if (prev.candleTime === candleTime) { saveHistory(); return { skipped: true, candleTime, graded: gradedNow.length }; }
 
+  // Owner: Telegram only when really sure. Predictions are still recorded and
+  // graded every candle (lessons), but the post waits for high confidence.
+  const minConf = Number(process.env.GHOST_TELEGRAM_MIN_CONF ?? 70);
+  if (!Object.values(preds).some((p) => p.confidence >= minConf)) {
+    for (const symbol of GHOST_SYMBOLS) {
+      history.records.push({ symbol, pred: preds[symbol], source, at: new Date().toISOString() });
+    }
+    saveHistory();
+    fs.mkdirSync(path.dirname(stateFile), { recursive: true, mode: 0o700 });
+    fs.writeFileSync(stateFile, JSON.stringify({ candleTime, skipped: 'low-confidence', at: new Date().toISOString() }), { mode: 0o600 });
+    return { skipped: true, reason: 'low-confidence', candleTime, graded: gradedNow.length, preds };
+  }
+
   const token = (process.env.TELEGRAM_BOT_TOKEN ?? '').trim();
   const chatId = (process.env.TELEGRAM_GROUP_ID ?? '').trim();
   if (!token || !chatId) throw new Error('TELEGRAM_BOT_TOKEN / TELEGRAM_GROUP_ID missing in .env');

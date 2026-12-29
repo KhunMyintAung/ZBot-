@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="my">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0e11">
+<title>👻 Ghost Candle — ZEC · WLD</title>
+<link rel="manifest" href="/ghost-manifest.webmanifest">
+<link rel="icon" href="/ghost-icon-192.png">
+<link rel="apple-touch-icon" href="/ghost-icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<style>
+  *{box-sizing:border-box} body{margin:0;background:#0b0e11;color:#eaecef;font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
+  header{display:flex;align-items:center;gap:10px;padding:14px 16px 6px}
+  h1{font-size:20px;margin:0} .live{color:#0ecb81;font-weight:700;font-size:13px}
+  #install{margin-left:auto;background:#f0b90b;color:#0b0e11;border:0;border-radius:10px;padding:9px 14px;font-weight:700;display:none}
+  .card{background:#181a20;border-radius:16px;margin:12px;padding:14px}
+  .head{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
+  .sym{font-size:26px;font-weight:800} .bias{font-weight:700} .ghostc{margin-left:auto;color:#f0b90b;font-weight:700}
+  svg{width:100%;height:auto;display:block}
+  .meta{color:#848e9c;font-size:13px;margin-top:6px}
+  footer{color:#848e9c;font-size:12px;text-align:center;padding:4px 16px 22px}
+</style>
+</head>
+<body>
+<header><h1>👻 Ghost Candle 15m</h1><span class="live">● LIVE</span><button id="install">📲 Install</button></header>
+<div id="cards"></div>
+<footer>အရောင်ဖျော့ = AI ခန့်မှန်း Ghost candle · အရောင်ထင်း = Real candle<br>Analysis သက်သက်၊ trade signal မဟုတ်၊ အမြတ်အာမခံမဟုတ်</footer>
+<script>
+const SYMS = ['ZECUSDT', 'WLDUSDT'];
+const pf = (v) => v >= 1000 ? v.toLocaleString('en-US', {maximumFractionDigits:1}) : v >= 1 ? v.toFixed(3) : v.toFixed(5);
+const hm = (t) => new Date(t).toLocaleTimeString('en-GB', {hour:'2-digit', minute:'2-digit', timeZone:'Asia/Rangoon'});
+
+function chart(d) {
+  const ks = d.candles, g = d.prediction.predicted_candle;
+  const W = 720, H = 340, m = {l:10, r:78, t:26, b:28};
+  const vals = ks.flatMap(k => [k.h, k.l]).concat([g.high, g.low]);
+  let lo = Math.min(...vals), hi = Math.max(...vals);
+  const pad = (hi - lo) * 0.08; lo -= pad; hi += pad;
+  const n = ks.length + 1, step = (W - m.l - m.r) / n, bw = Math.max(3, Math.min(11, step * 0.68));
+  const x = i => m.l + step * (i + 0.5), y = v => m.t + (hi - v) / (hi - lo) * (H - m.t - m.b);
+  const up = '#0ecb81', dn = '#f6465d', gold = '#f0b90b';
+  let s = `<svg viewBox="0 0 ${W} ${H}" role="img">`;
+  for (let i = 0; i <= 3; i++) {
+    const v = lo + (hi - lo) * i / 3;
+    s += `<line x1="${m.l}" x2="${W-m.r}" y1="${y(v)}" y2="${y(v)}" stroke="#262b33"/><text x="${W-m.r+6}" y="${y(v)+4}" font-size="13" fill="#848e9c">${pf(v)}</text>`;
+  }
+  ks.forEach((k, i) => {
+    const col = k.c >= k.o ? up : dn;
+    s += `<line x1="${x(i)}" x2="${x(i)}" y1="${y(k.h)}" y2="${y(k.l)}" stroke="${col}"/>` +
+         `<rect x="${x(i)-bw/2}" y="${y(Math.max(k.o,k.c))}" width="${bw}" height="${Math.max(1.5, Math.abs(y(k.o)-y(k.c)))}" fill="${col}"/>`;
+  });
+  for (const [key, col] of [['e9','#b88600'], ['e21','#d6338f']]) {
+    const pts = ks.map((k,i) => Number.isFinite(k[key]) ? `${x(i).toFixed(1)},${y(k[key]).toFixed(1)}` : null).filter(Boolean);
+    if (pts.length > 1) s += `<path d="M${pts.join('L')}" fill="none" stroke="${col}" stroke-width="1.8"/>`;
+  }
+  // Ghost: pale AI prediction first; the real candle will replace it vivid.
+  const gx = x(ks.length), gUp = g.close >= g.open;
+  s += `<line x1="${gx}" x2="${gx}" y1="${y(g.high)}" y2="${y(g.low)}" stroke="${gold}" stroke-width="2.5" stroke-dasharray="4 3" opacity="0.55"/>` +
+       `<rect x="${gx-bw/2-1.5}" y="${y(Math.max(g.open,g.close))}" width="${bw+3}" height="${Math.max(3, Math.abs(y(g.open)-y(g.close)))}" fill="${gUp?up:dn}" fill-opacity="0.15" stroke="${gold}" stroke-width="2.5" stroke-dasharray="5 3" opacity="0.8"/>` +
+       `<text x="${gx}" y="${Math.max(16, y(g.high)-10)}" text-anchor="middle" font-size="15" font-weight="700" fill="${gold}">👻 GHOST</text>` +
+       `<text x="${x(0)}" y="${H-8}" font-size="13" fill="#848e9c">${hm(ks[0].t)}</text>` +
+       `<text x="${gx}" y="${H-8}" text-anchor="middle" font-size="13" font-weight="700" fill="${gold}">${hm(g.time*1000)}</text></svg>`;
+  return s;
+}
+
+async function load() {
+  const out = [];
+  for (const sym of SYMS) {
+    try {
+      const d = await (await fetch('/api/ghost-public?symbol=' + sym)).json();
+      if (d.ok === false) throw new Error(d.error);
+      const p = d.prediction, col = p.bias === 'Bullish' ? '#0ecb81' : p.bias === 'Bearish' ? '#f6465d' : '#848e9c';
+      const lesson = d.lesson || {};
+      out.push(`<section class="card"><div class="head"><span class="sym">${sym.replace('USDT','')}</span>` +
+        `<span class="bias" style="color:${col}">${p.bias} ${p.confidence}%</span>` +
+        `<span class="ghostc">Ghost C ${pf(p.predicted_candle.close)}</span></div>${chart(d)}` +
+        `<div class="meta">${d.source === 'live' ? 'Live data' : 'Testnet data'} · ${lesson.samples ? `📚 မှန် ${lesson.hits}/${lesson.samples}` : '📚 သင်ခန်းစာ စုနေဆဲ'} · နောက် candle ${hm(p.predicted_candle.time*1000)} MMT</div></section>`);
+    } catch (e) {
+      out.push(`<section class="card"><span class="sym">${sym.replace('USDT','')}</span><div class="meta">Data မရပါ: ${e.message}</div></section>`);
+    }
+  }
+  document.getElementById('cards').innerHTML = out.join('');
+}
+load(); setInterval(load, 15000);
+
+let deferred;
+addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferred = e; document.getElementById('install').style.display = 'block'; });
+document.getElementById('install').onclick = async () => { if (deferred) { deferred.prompt(); deferred = null; } };
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/ghost-sw.js').catch(() => {});
+</script>
+</body>
+</html>

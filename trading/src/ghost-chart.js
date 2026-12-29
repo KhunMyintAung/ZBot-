@@ -56,7 +56,7 @@ function panel(symbol, candles, pred, graded, x0, y0, W, H) {
   }
   const gx = x(ks.length), gUp = g.close >= g.open;
   o.push(`<line x1="${gx}" x2="${gx}" y1="${y(g.high)}" y2="${y(g.low)}" stroke="${C.gold}" stroke-width="2.5" stroke-dasharray="4 3"/>`);
-  o.push(`<rect x="${gx - bw / 2 - 1.5}" y="${y(Math.max(g.open, g.close))}" width="${bw + 3}" height="${Math.max(3, Math.abs(y(g.open) - y(g.close)))}" fill="${gUp ? C.up : C.dn}" fill-opacity="0.35" stroke="${C.gold}" stroke-width="2.5" stroke-dasharray="5 3"/>`);
+  o.push(`<rect x="${gx - bw / 2 - 1.5}" y="${y(Math.max(g.open, g.close))}" width="${bw + 3}" height="${Math.max(3, Math.abs(y(g.open) - y(g.close)))}" fill="${gUp ? C.up : C.dn}" fill-opacity="0.15" stroke="${C.gold}" stroke-width="2.5" stroke-dasharray="5 3"/>`);
   text(gx, Math.max(y0 + m.t - 8, y(g.high) - 10), 'GHOST', { size: 13, fill: C.gold, anchor: 'middle', weight: 700 });
   text(x(0), y0 + H - 10, hmMM(ks[0].t), { size: 12, fill: C.muted });
   text(gx, y0 + H - 10, hmMM(g.time * 1000), { size: 12, fill: C.gold, anchor: 'middle', weight: 700 });
@@ -64,7 +64,8 @@ function panel(symbol, candles, pred, graded, x0, y0, W, H) {
 }
 
 export function ghostChartSvg(preds, candlesBySymbol, graded = []) {
-  const W = 1280, H = 960, pw = (W - 36) / 2, ph = (H - 110) / 2;
+  const rows = Math.ceil(GHOST_SYMBOLS.length / 2);
+  const W = 1280, H = rows === 1 ? 620 : 960, pw = (W - 36) / 2, ph = (H - 110) / rows;
   const first = Object.values(preds)[0];
   const o = [`<rect width="${W}" height="${H}" fill="${C.bg}"/>`];
   o.push(`<text x="24" y="44" font-family="${FONT}" font-size="30" font-weight="700" fill="${C.text}">Ghost Candle 15m — LIVE</text>`);

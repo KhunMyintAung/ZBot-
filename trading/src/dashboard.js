@@ -56,6 +56,7 @@ import {
 // It never sends orders itself: Close/Stop are queued for the bot, which does the work.
 // It never shows or edits API keys, MODE or LIVE_CONFIRM.
 const PAGE = path.join(ROOT, 'dashboard', 'index.html');
+const GHOST_PAGE = path.join(ROOT, 'dashboard', 'ghost.html');
 
 let cfg = loadConfig();
 let ex = new Binance({ ...cfg, mode: 'paper' }); // public prices only
@@ -266,6 +267,24 @@ export function startDashboard(_cfg, port = 8787) {
         if (mmkHits.size > 5000) mmkHits.clear();
         try { return json(res, 200, await mmkApi(url.searchParams), cors); }
         catch (e) { return json(res, /amount|rate for/.test(e.message) ? 400 : 503, { error: e.message }, cors); }
+      }
+
+      // ---- public Ghost Candle PWA (owner: no password, installable) ----
+      if (req.method === 'GET' && (url.pathname === '/ghost' || url.pathname === '/ghost/')) {
+        return send(res, 200, 'text/html; charset=utf-8', fs.readFileSync(GHOST_PAGE), { 'cache-control': 'public, max-age=60' });
+      }
+      if (req.method === 'GET' && url.pathname === '/ghost-manifest.webmanifest') {
+        return send(res, 200, 'application/manifest+json', fs.readFileSync(path.join(ROOT, 'dashboard', 'ghost-manifest.webmanifest')), { 'cache-control': 'public, max-age=3600' });
+      }
+      if (req.method === 'GET' && url.pathname === '/ghost-sw.js') {
+        return send(res, 200, 'text/javascript; charset=utf-8', fs.readFileSync(path.join(ROOT, 'dashboard', 'ghost-sw.js')), { 'cache-control': 'public, max-age=60', 'service-worker-allowed': '/' });
+      }
+      if (req.method === 'GET' && /^\/ghost-icon-(192|512)\.png$/.test(url.pathname)) {
+        return send(res, 200, 'image/png', fs.readFileSync(path.join(ROOT, 'dashboard', url.pathname.slice(1))), { 'cache-control': 'public, max-age=86400' });
+      }
+      if (req.method === 'GET' && url.pathname === '/api/ghost-public') {
+        try { return json(res, 200, await ghostData(String(url.searchParams.get('symbol') ?? 'ZECUSDT').toUpperCase())); }
+        catch (e) { return json(res, 503, { ok: false, error: e.message }); }
       }
 
       // ---- login ----

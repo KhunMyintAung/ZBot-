@@ -8,7 +8,7 @@ const candles = (drift = 0.4) => Array.from({ length: 50 }, (_, i) => {
 });
 
 test('ghost symbols are ZEC/SOL/HYPE/BNB', () => {
-  assert.deepEqual(GHOST_SYMBOLS, ['ZECUSDT', 'SOLUSDT', 'HYPEUSDT', 'BNBUSDT']);
+  assert.deepEqual(GHOST_SYMBOLS, ['ZECUSDT', 'WLDUSDT']);
 });
 
 test('uptrend ghost candle is mathematically valid', () => {
@@ -46,10 +46,10 @@ test('prompt carries symbol, indicators and 50 candles', () => {
 });
 
 import { formatGhostTelegram } from '../src/ghost-telegram.js';
-test('telegram format lists all four coins with disclaimer', () => {
+test('telegram format lists ZEC and WLD only with disclaimer', () => {
   const pred = predictGhostCandle(candles());
   const text = formatGhostTelegram(Object.fromEntries(GHOST_SYMBOLS.map((s) => [s, pred])));
-  for (const coin of ['ZEC', 'SOL', 'HYPE', 'BNB']) assert.match(text, new RegExp(coin));
+  for (const coin of ['ZEC', 'WLD']) assert.match(text, new RegExp(coin));
   assert.match(text, /Ghost Candle 15m/);
   assert.match(text, /trade signal မဟုတ်/);
 });
@@ -66,9 +66,9 @@ test('grading compares prediction with the real candle', () => {
 });
 test('lesson scales move and confidence from graded history', () => {
   const recs = Array.from({ length: 10 }, () => gradeGhost(
-    { symbol: 'SOLUSDT', pred: { predicted_candle: { time: 1, open: 100, high: 102, low: 99, close: 101 }, bias: 'Bullish', confidence: 60 } },
+    { symbol: 'WLDUSDT', pred: { predicted_candle: { time: 1, open: 100, high: 102, low: 99, close: 101 }, bias: 'Bullish', confidence: 60 } },
     { o: 100, h: 103, l: 99.5, c: 102 }));
-  const lesson = ghostLessons(recs).SOLUSDT;
+  const lesson = ghostLessons(recs).WLDUSDT;
   assert.equal(lesson.samples, 10);
   assert.equal(lesson.hits, 10);
   assert.ok(lesson.moveFactor > 1);
