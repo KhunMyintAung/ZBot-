@@ -22,7 +22,7 @@ export async function predictGhostAI(symbol, candles, lesson = {}, fetchImpl = f
     const body = await res.json().catch(() => null);
     const text = body?.choices?.[0]?.message?.content ?? '';
     const json = JSON.parse(text.replace(/```json|```/g, '').trim());
-    const pred = validateGhostPrediction(json, candles.at(-1));
+    const pred = validateGhostPrediction(json, candles);
     pred.confidence = Math.max(0, Math.min(100, pred.confidence + (lesson.confidenceAdj ?? 0)));
     return { ...pred, engine: `ai:${model}` };
   } catch (e) {

@@ -82,21 +82,51 @@ export function predictGhostCandle(candles, lesson = {}) {
 }
 
 // Enforce the mathematical validity rules on any (e.g. LLM) prediction.
-export function validateGhostPrediction(pred, lastCandle) {
+export function validateGhostPrediction(pred, candlesOrLast) {
   const p = pred?.predicted_candle;
   if (!p || ![p.time, p.open, p.high, p.low, p.close].every(Number.isFinite)) throw new Error('Invalid ghost candle numbers');
   if (!['Bullish', 'Bearish', 'Neutral'].includes(pred.bias)) throw new Error('Invalid ghost bias');
+  const candles = Array.isArray(candlesOrLast) ? candlesOrLast : null;
+  const lastCandle = candles ? candles.at(-1) : candlesOrLast;
   const open = lastCandle.c;
-  const close = p.close;
+  let close = p.close;
+  let high = Math.max(p.high, open, close);
+  let low = Math.min(p.low, open, close);
+  let bias = pred.bias;
+  if (candles?.length >= 15) {
+    const f = features(candles.slice(-50));
+    // No Neutral default unless last 5 candles range < 0.5 * ATR.
+    const last5 = candles.slice(-5);
+    const range5 = Math.max(...last5.map((k) => k.h)) - Math.min(...last5.map((k) => k.l));
+    if (bias === 'Neutral' && range5 >= 0.5 * f.atr14) {
+      bias = close >= open ? 'Bullish' : 'Bearish';
+      if (close === open) close = open + (f.ema9 >= f.ema21 ? 1 : -1) * 0.1 * f.atr14;
+    }
+    // Total wick range strictly between 0.6 * ATR and 1.5 * ATR.
+    const range = high - low, minR = 0.6 * f.atr14, maxR = 1.5 * f.atr14;
+    if (range > maxR) {
+      const mid = (high + low) / 2;
+      high = Math.max(mid + maxR / 2, open, close);
+      low = Math.min(mid - maxR / 2, open, close);
+      if (high - low > maxR) { // body itself too big: pull close in
+        close = open + Math.sign(close - open || 1) * Math.min(Math.abs(close - open), maxR * 0.8);
+        high = Math.max(open, close) + (maxR - Math.abs(close - open)) / 2;
+        low = Math.min(open, close) - (maxR - Math.abs(close - open)) / 2;
+      }
+    } else if (range < minR) {
+      const grow = (minR - range) / 2;
+      high += grow; low -= grow;
+    }
+  }
   return {
     predicted_candle: {
       time: Math.floor((lastCandle.t + GHOST_INTERVAL_MS) / 1000),
       open: round(open),
-      high: round(Math.max(p.high, open, close)),
-      low: round(Math.min(p.low, open, close)),
+      high: round(high),
+      low: round(low),
       close: round(close),
     },
-    bias: pred.bias,
+    bias,
     confidence: Math.round(clamp(Number(pred.confidence) || 50, 0, 100)),
     reason: String(pred.reason ?? '').slice(0, 300),
   };
@@ -118,6 +148,10 @@ Strict Analysis Rules:
    - \`low\` MUST be <= min(\`open\`, \`close\`)
    - \`open\` should be equal to or very close to the previous candle's \`close\`
    - Keep the candle body and wick range realistic based on recent 15m volatility (ATR).
+5. Do NOT default to Neutral unless the last 5 candles have a range smaller than 0.5 * ATR.
+6. For your predicted_candle:
+   - Strictly keep the total wick range (high - low) between 0.6 * ATR and 1.5 * ATR.
+   - Base your direction (Bullish/Bearish) on volume delta, EMA 9/21 cross, and whether price is rejecting recent support or resistance.
 
 Output Format:
 Return ONLY a valid JSON object matching this exact schema. Do not include markdown code fences, backticks, or extra text.
