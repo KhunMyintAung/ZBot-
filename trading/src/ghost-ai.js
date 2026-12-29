@@ -5,7 +5,7 @@ import { buildGhostPrompt, validateGhostPrediction, predictGhostCandle } from '.
 
 export async function predictGhostAI(symbol, candles, lesson = {}, fetchImpl = fetch) {
   const key = (process.env.OPENROUTER_API_KEY ?? '').trim();
-  const model = (process.env.GHOST_AI_MODEL ?? process.env.OPENROUTER_MODEL ?? '').trim() || 'openai/gpt-4.1-mini';
+  const model = (process.env.GHOST_AI_MODEL ?? process.env.OPENROUTER_MODEL ?? '').trim() || 'openai/gpt-5.6-sol';
   if (!key.startsWith('sk-or-')) return { ...predictGhostCandle(candles, lesson), engine: 'quant' };
   try {
     const res = await fetchImpl('https://openrouter.ai/api/v1/chat/completions', {
