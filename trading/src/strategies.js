@@ -5,9 +5,9 @@ export const WARMUP = 210; // bars needed before the first signal (EMA200 + marg
 
 export function prepare(candles) {
   const o = candles.map((k) => k.o), h = candles.map((k) => k.h);
-  const l = candles.map((k) => k.l), c = candles.map((k) => k.c);
+  const l = candles.map((k) => k.l), c = candles.map((k) => k.c), v = candles.map((k) => k.v ?? 0);
   return {
-    o, h, l, c,
+    o, h, l, c, v,
     ema20: I.ema(c, 20), ema50: I.ema(c, 50), ema150: I.ema(c, 150), ema200: I.ema(c, 200),
     atr: I.atr(h, l, c, 14), rsi: I.rsi(c, 14), adx: I.adx(h, l, c, 14),
     bb: I.bollinger(c, 20, 2), dc: I.donchian(h, l, 20), dc10: I.donchian(h, l, 10), dc55: I.donchian(h, l, 55),
@@ -161,12 +161,18 @@ const STRATS = {
   // is the owner's 1H entry test, gated by ADX>=20 and the 4H analysis bias
   // (cfg.analysisBias from the bot: 4H close vs EMA200, analysis only).
   breakout4h(x, i) { return donchianBreakout(x, i, '4H'); },
+  // Tuned 2026-12-29 grid backtest (730d testnet, BTC/ETH/SOL/BNB):
+  // old ADX>=20 + SL2ATR + 10-candle exit PF 0.63; volume>=1.5x + SL3ATR +
+  // TP2R + 4H bias PF 1.01, DD 9.4%. Still only breakeven: paper only.
   breakout1h(x, i, cfg = {}) {
-    if (!(x.adx[i] >= 20)) return null;
     const sig = donchianBreakout(x, i, '1H');
     if (!sig) return null;
     if (cfg.analysisBias && sig.side !== cfg.analysisBias) return null;
-    return { ...sig, reason: `${sig.reason}; ADX>=20; 4H analysis bias ${cfg.analysisBias ?? 'unverified'}` };
+    const volAvg = x.v.slice(i - 20, i).reduce((a, b) => a + b, 0) / 20;
+    if (!(volAvg > 0 && x.v[i] >= volAvg * 1.5)) return null;
+    const stopDist = 3 * x.atr[i];
+    return { side: sig.side, stopDist, tpDist: 2 * stopDist, atr: x.atr[i],
+      reason: `${sig.reason}; volume>=1.5x; SL3ATR TP2R; 4H analysis bias ${cfg.analysisBias ?? 'unverified'}` };
   },
 
   // F: trend signal first, chart pattern second.
