@@ -263,7 +263,7 @@
       </div>
     </div>
 
-    <div id="chart"></div>
+    <div style="position:relative"><div id="chart"></div><div id="patternLabel" style="position:absolute;top:10px;left:14px;font-weight:800;font-size:15px;pointer-events:none;z-index:3"></div></div>
     <div class="meta" id="meta">Loading chart data…</div>
   </section>
 
@@ -310,7 +310,7 @@
 <script>
 const SYMS = ['ZECUSDT', 'WLDUSDT'];
 let symbol = 'ZECUSDT';
-let chart, mainSeries, ghostSeries, volumeSeries, ws, data = null;
+let chart, mainSeries, ghostSeries, volumeSeries, emaSeries, priceLines = [], ws, data = null;
 let lastTick = 0;
 
 const pf = (v) => v >= 1000 ? v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : v >= 1 ? v.toFixed(3) : v.toFixed(5);
@@ -353,10 +353,11 @@ function makeChart() {
   volumeSeries.priceScale().applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
 
   ghostSeries = chart.addCandlestickSeries({
-    upColor: 'rgba(14,203,129,0.22)', downColor: 'rgba(246,70,93,0.22)',
-    borderUpColor: '#f0b90b', borderDownColor: '#f0b90b', borderVisible: true,
-    wickUpColor: '#f0b90b', wickDownColor: '#f0b90b',
+    upColor: 'rgba(56,189,248,0.10)', downColor: 'rgba(56,189,248,0.10)',
+    borderUpColor: '#38bdf8', borderDownColor: '#38bdf8', borderVisible: true,
+    wickUpColor: '#38bdf8', wickDownColor: '#38bdf8',
   });
+  emaSeries = chart.addLineSeries({ color: '#f5b041', lineWidth: 2, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
 
   new ResizeObserver(() => chart.applyOptions({ width: el.clientWidth, height: el.clientHeight })).observe(el);
 }
@@ -385,6 +386,16 @@ async function loadData() {
     const ghostTime = Math.max(g.time, lastRealTime + 900);
     ghostSeries.setData([{ time: ghostTime, open: g.open, high: g.high, low: g.low, close: g.close }]);
 
+    // EMA21 gold line + Resistance/Support dashed lines + pattern label (owner screenshot style)
+    const k = 2 / 22; let ema = bars[0].close;
+    emaSeries.setData(bars.map((b) => { ema = b.close * k + ema * (1 - k); return { time: b.time, value: ema }; }));
+    const det = detectPattern(d.candles.slice(-42));
+    priceLines.forEach((pl) => mainSeries.removePriceLine(pl)); priceLines = [];
+    priceLines.push(mainSeries.createPriceLine({ price: det.resistance, color: '#f5b041', lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: 'Resistance' }));
+    priceLines.push(mainSeries.createPriceLine({ price: det.support, color: '#38bdf8', lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: 'Support' }));
+    const pl = document.getElementById('patternLabel');
+    pl.textContent = det.pattern ? det.pattern.name : '';
+    pl.style.color = det.pattern?.kind === 'bull' ? '#0ecb81' : det.pattern?.kind === 'bear' ? '#f6465d' : '#848e9c';
     chart.timeScale().applyOptions({ rightOffset: 7, barSpacing: 9 });
     chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, bars.length - 52), to: bars.length + 7 });
     renderHead(d.forming?.c);
