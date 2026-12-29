@@ -92,18 +92,20 @@ test('breakout4h: Donchian20 excludes signal candle, ATR stop, 10-candle exit tr
   assert.equal(channelExitAt(x, 41, 'long'), null);
 });
 
-test('breakout1h: ADX>=20 and 4H analysis bias must align', () => {
+test('breakout1h: volume>=1.5x and 4H analysis bias must align', () => {
   const ks = [];
   for (let i = 0; i < 230; i++) ks.push(candle(i * 3600e3, 100, 101, 99, 100));
   ks.push(candle(230 * 3600e3, 100, 103, 100, 102));
   const x = prepare(ks);
-  x.adx[230] = 19;
+  x.v = x.v.map(() => 100);
   assert.equal(signalAt('breakout1h', x, 230, { allowShort: true, feePct: 0.05, analysisBias: 'long' }), null);
-  x.adx[230] = 25;
+  x.v[230] = 200;
   assert.equal(signalAt('breakout1h', x, 230, { allowShort: true, feePct: 0.05, analysisBias: 'short' }), null);
   const sig = signalAt('breakout1h', x, 230, { allowShort: true, feePct: 0.05, analysisBias: 'long' });
   assert.equal(sig.side, 'long');
-  assert.match(sig.reason, /1H close above prior-20 high.*ADX>=20.*4H analysis bias long/);
+  assert.match(sig.reason, /1H close above prior-20 high.*volume>=1.5x.*4H analysis bias long/);
+  assert.equal(sig.stopDist, 3 * x.atr[230]);
+  assert.equal(sig.tpDist, 2 * sig.stopDist);
 });
 
 test('reverse signals: future Long flips to Short, exit trigger flips, paper-only config', () => {
