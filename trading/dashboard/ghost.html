@@ -276,6 +276,14 @@
       </div>
       <div class="meta" style="display:flex;justify-content:space-between;margin-top:14px"><span>Model Confidence</span><span id="confText">–/100</span></div>
       <div class="bar"><i id="confBar" style="width:0%"></i></div>
+      <div style="display:flex;justify-content:space-between;margin-top:14px;font-size:12px;font-weight:700">
+        <span style="color:#1fd6a0">▲ Bullish <span id="bullPct">–%</span></span>
+        <span style="color:#ff5c85">▼ Bearish <span id="bearPct">–%</span></span>
+      </div>
+      <div style="display:flex;height:10px;border-radius:99px;overflow:hidden;margin-top:6px;background:rgba(255,73,118,.55)">
+        <div id="bullBar" style="height:100%;background:#00c087;transition:width .6s;width:50%"></div>
+      </div>
+      <div class="meta" id="winRate" style="margin-top:8px"></div>
     </div>
     <div class="insight" style="background:#12161f">
       <div style="display:flex;justify-content:space-between;align-items:center"><h3 style="margin:0">Predicted Candle Target</h3><span class="chip" style="color:#f7c066;border-color:rgba(245,176,65,.3);background:rgba(245,176,65,.1)">▢ Ghost</span></div>
@@ -455,6 +463,14 @@ function renderHead(price) {
   badge.textContent = p.confidence + '% conf.';
   badge.style.color = theme[0]; badge.style.background = theme[1]; badge.style.borderColor = theme[2];
   document.getElementById('confBar').style.background = theme[3];
+  const bull = p.bias === 'Bullish' ? p.confidence : p.bias === 'Bearish' ? 100 - p.confidence : 50;
+  document.getElementById('bullPct').textContent = bull + '%';
+  document.getElementById('bearPct').textContent = (100 - bull) + '%';
+  document.getElementById('bullBar').style.width = bull + '%';
+  const ls = data.lesson || {};
+  document.getElementById('winRate').textContent = ls.samples
+    ? '🏆 Win rate: ' + Math.round(ls.hits / ls.samples * 100) + '% (' + ls.hits + '/' + ls.samples + ' မှန်)'
+    : '🏆 Win rate: သင်ခန်းစာ စုနေဆဲ';
   document.getElementById('symChip').textContent = symbol.replace('USDT', ' / USDT');
   document.getElementById('updatedAt').textContent = hm(Date.now()) + ' MMT';
   document.getElementById('confBar').style.width = p.confidence + '%';
