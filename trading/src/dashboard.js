@@ -330,6 +330,10 @@ export function startDashboard(_cfg, port = 8787) {
             resistance: fmt(det.resistance),
             support: fmt(det.support),
             reasoning: d.prediction.reason,
+            bullishPct: d.prediction.bias === 'Bullish' ? d.prediction.confidence : d.prediction.bias === 'Bearish' ? 100 - d.prediction.confidence : 50,
+            bearishPct: d.prediction.bias === 'Bearish' ? d.prediction.confidence : d.prediction.bias === 'Bullish' ? 100 - d.prediction.confidence : 50,
+            winRate: d.lesson.samples ? Math.round(d.lesson.hits / d.lesson.samples * 100) : null,
+            graded: d.lesson.samples ?? 0,
             updatedAt: new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Rangoon' }) + ' MMT',
           };
           res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store', ...cors });
