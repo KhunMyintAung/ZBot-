@@ -597,7 +597,7 @@ async function loadGhost(force) {
     seg.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => { ghostSym = b.dataset.sym; loadGhost(true); }));
   }
   seg.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.sym === ghostSym)));
-  if (!force && GHOST && GHOST.symbol === ghostSym && Date.now() - GHOST.loaded < 60000) return;
+  if (!force && GHOST && GHOST.symbol === ghostSym && Date.now() - GHOST.loaded < 4000) return;
   try {
     const r = await fetch('/api/ghost?symbol=' + ghostSym);
     if (r.status === 401) { location.href = '/login'; return; }
@@ -616,7 +616,7 @@ function drawGhost() {
   const ks = d.candles, g = d.prediction.predicted_candle;
   const W = Math.max(box.clientWidth, 280), H = 300, m = { l: 8, r: 64, t: 22, b: 26 };
   const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': `${coin(d.symbol)} 15m candles with ghost prediction` }, box);
-  const vals = ks.flatMap((k) => [k.h, k.l]).concat([g.high, g.low]);
+  const vals = ks.flatMap((k) => [k.h, k.l]).concat([g.high, g.low], d.forming ? [d.forming.h, d.forming.l] : []);
   let lo = Math.min(...vals), hi = Math.max(...vals);
   const pad = (hi - lo) * 0.08; lo -= pad; hi += pad;
   const n = ks.length + 1; // + ghost candle slot at the right edge
@@ -641,6 +641,11 @@ function drawGhost() {
   const gx = x(ks.length), gUp = g.close >= g.open;
   el('line', { x1: gx, x2: gx, y1: y(g.high), y2: y(g.low), stroke: gold, 'stroke-width': 2, 'stroke-dasharray': '3 2' }, svg);
   el('rect', { x: gx - bw / 2 - 1, y: y(Math.max(g.open, g.close)), width: bw + 2, height: Math.max(2, Math.abs(y(g.open) - y(g.close))), fill: gUp ? upC : dnC, 'fill-opacity': 0.15, stroke: gold, 'stroke-width': 2, 'stroke-dasharray': '4 2' }, svg);
+  if (d.forming) {
+    const f = d.forming, fc = f.c >= f.o ? upC : dnC;
+    el('line', { x1: gx, x2: gx, y1: y(f.h), y2: y(f.l), stroke: fc, 'stroke-width': 2.5 }, svg);
+    el('rect', { x: gx - bw / 4, y: y(Math.max(f.o, f.c)), width: bw / 2, height: Math.max(2, Math.abs(y(f.o) - y(f.c))), fill: fc }, svg);
+  }
   el('text', { x: gx, y: Math.max(12, y(g.high) - 8), 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, fill: gold }, svg).textContent = '👻 ' + d.prediction.bias + ' ' + d.prediction.confidence + '%';
   el('text', { x: gx, y: H - 7, 'text-anchor': 'middle', 'font-size': 11, fill: gold }, svg).textContent = dt(g.time * 1000);
   el('text', { x: x(0), y: H - 7, 'font-size': 11, fill: muted }, svg).textContent = dt(ks[0].t);
@@ -1004,7 +1009,7 @@ document.querySelectorAll('.seg button[data-src]').forEach((b) => b.addEventList
 let rt; window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { if (S) render(); drawSignal(); drawGhost(); }, 150); });
 loadSettings().then(load).then(() => { loadSignal(true); loadGhost(true); });
 loadKeys(); loadTeam();
-setInterval(load, 5000); setInterval(loadTeam, 20000); setInterval(() => loadSignal(false), 15000); setInterval(() => loadGhost(false), 30000);
+setInterval(load, 5000); setInterval(loadTeam, 20000); setInterval(() => loadSignal(false), 15000); setInterval(() => loadGhost(false), 5000);
 </script>
 </body>
 </html>
