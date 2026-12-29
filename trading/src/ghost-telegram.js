@@ -58,7 +58,7 @@ export function ghostLessons(records) {
 export function formatGhostTelegram(preds, { graded = [], lessons = {}, source = 'live' } = {}) {
   const first = Object.values(preds)[0];
   const at = first.predicted_candle.time * 1000;
-  const lines = [`👻 Ghost Candle 15m (${source === 'live' ? 'Live data' : 'Testnet data'}) — ${mmtTime(at)}`, ''];
+  const lines = [`👻 Ghost Candle 1H (${source === 'live' ? 'Live data' : 'Testnet data'}) — ${mmtTime(at)}`, ''];
   for (const symbol of GHOST_SYMBOLS) {
     const p = preds[symbol];
     if (!p) continue;
@@ -74,7 +74,7 @@ export function formatGhostTelegram(preds, { graded = [], lessons = {}, source =
         (lesson?.samples ? ` · မှန် ${lesson.hits}/${lesson.samples}` : ''));
     }
   }
-  lines.push('', 'နောက် 15m candle ခန့်မှန်းချက်သက်သက်ပါ၊ trade signal မဟုတ်၊ အမြတ်အာမခံမဟုတ်။');
+  lines.push('', 'နောက် 1H candle ခန့်မှန်းချက်သက်သက်ပါ၊ trade signal မဟုတ်၊ အမြတ်အာမခံမဟုတ်။');
   return lines.join('\n');
 }
 
@@ -91,7 +91,7 @@ export async function postGhostTelegram(cfg, {
 
   const candlesBySymbol = {};
   for (const symbol of GHOST_SYMBOLS) {
-    candlesBySymbol[symbol] = await ex.closedKlines(symbol, '15m', 60);
+    candlesBySymbol[symbol] = await ex.closedKlines(symbol, '1h', 60);
   }
   // Grade every ungraded prediction whose real candle has now closed.
   const gradedNow = [];

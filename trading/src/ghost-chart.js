@@ -68,7 +68,7 @@ export function ghostChartSvg(preds, candlesBySymbol, graded = []) {
   const W = 1280, H = rows === 1 ? 620 : 960, pw = (W - 36) / 2, ph = (H - 110) / rows;
   const first = Object.values(preds)[0];
   const o = [`<rect width="${W}" height="${H}" fill="${C.bg}"/>`];
-  o.push(`<text x="24" y="44" font-family="${FONT}" font-size="30" font-weight="700" fill="${C.text}">Ghost Candle 15m — LIVE</text>`);
+  o.push(`<text x="24" y="44" font-family="${FONT}" font-size="30" font-weight="700" fill="${C.text}">Ghost Candle 1H — LIVE</text>`);
   o.push(`<text x="${W - 24}" y="44" font-family="${FONT}" font-size="20" fill="${C.gold}" text-anchor="end">${hmMM(first.predicted_candle.time * 1000)} MMT</text>`);
   GHOST_SYMBOLS.forEach((symbol, i) => {
     const x0 = 12 + (i % 2) * (pw + 12), y0 = 64 + Math.floor(i / 2) * (ph + 12);
