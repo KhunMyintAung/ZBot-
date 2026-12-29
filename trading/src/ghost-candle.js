@@ -1,0 +1,164 @@
+// Ghost Candle: predict the NEXT 15m candle for ZEC/SOL/HYPE/BNB.
+// Analysis only — never places orders. Deterministic quant scoring of market
+// structure, EMA/RSI/ATR and volume; buildGhostPrompt() also produces the
+// exact LLM prompt template so an AI second opinion can be validated with
+// validateGhostPrediction() before anyone trusts it.
+import { ema, rsi, atr } from './indicators.js';
+
+export const GHOST_SYMBOLS = ['ZECUSDT', 'SOLUSDT', 'HYPEUSDT', 'BNBUSDT'];
+export const GHOST_INTERVAL_MS = 15 * 60 * 1000;
+
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+const round = (v, d = 4) => Number(v.toFixed(d));
+
+function features(candles) {
+  const c = candles.map((k) => k.c), h = candles.map((k) => k.h),
+    l = candles.map((k) => k.l), v = candles.map((k) => k.v);
+  const last = candles.at(-1);
+  const atr14 = atr(h, l, c, 14).at(-1) || (last.h - last.l) || last.c * 0.005;
+  const ema9 = ema(c, 9).at(-1), ema21 = ema(c, 21).at(-1);
+  const ema21Prev = ema(c.slice(0, -4), 21).at(-1);
+  const rsi14 = rsi(c, 14).at(-1);
+  const range20 = candles.slice(-21, -1);
+  const hi20 = Math.max(...range20.map((k) => k.h));
+  const lo20 = Math.min(...range20.map((k) => k.l));
+  const avgVol = v.slice(-21, -1).reduce((a, b) => a + b, 0) / 20;
+  const volRatio = avgVol > 0 ? last.v / avgVol : 1;
+  // Structure: compare the last 10 candles with the 10 before them.
+  const recent = candles.slice(-10), prior = candles.slice(-20, -10);
+  const hh = Math.max(...recent.map((k) => k.h)) > Math.max(...prior.map((k) => k.h));
+  const hl = Math.min(...recent.map((k) => k.l)) > Math.min(...prior.map((k) => k.l));
+  const lh = Math.max(...recent.map((k) => k.h)) < Math.max(...prior.map((k) => k.h));
+  const ll = Math.min(...recent.map((k) => k.l)) < Math.min(...prior.map((k) => k.l));
+  const mom4 = (last.c - candles.at(-5).c) / atr14;
+  const mom12 = (last.c - candles.at(-13).c) / atr14;
+  const body = last.c - last.o;
+  const upperWick = last.h - Math.max(last.o, last.c);
+  const lowerWick = Math.min(last.o, last.c) - last.l;
+  return { last, atr14, ema9, ema21, ema21Prev, rsi14, hi20, lo20, volRatio, hh, hl, lh, ll, mom4, mom12, body, upperWick, lowerWick };
+}
+
+export function predictGhostCandle(candles) {
+  if (!Array.isArray(candles) || candles.length < 50) throw new Error('Ghost candle needs at least 50 closed 15m candles');
+  const ks = candles.slice(-50);
+  const f = features(ks);
+  let score = 0;
+  score += clamp(((f.ema9 - f.ema21) / f.atr14) * 18, -22, 22);          // EMA alignment
+  score += clamp(((f.ema21 - f.ema21Prev) / f.atr14) * 12, -12, 12);     // EMA21 slope
+  score += clamp(f.mom4 * 7, -16, 16) + clamp(f.mom12 * 4, -12, 12);      // momentum
+  if (f.hh && f.hl) score += 12; else if (f.lh && f.ll) score -= 12;      // structure HH/HL vs LH/LL
+  else if (f.hl) score += 5; else if (f.lh) score -= 5;
+  if (f.last.c > f.hi20) score += f.volRatio >= 1 ? 12 : 4;              // breakout, volume confirms
+  if (f.last.c < f.lo20) score -= f.volRatio >= 1 ? 12 : 4;
+  if (Number.isFinite(f.rsi14)) {
+    if (f.rsi14 > 72) score -= 8; else if (f.rsi14 < 28) score += 8;      // exhaustion fade
+    else score += clamp((f.rsi14 - 50) * 0.25, -6, 6);
+  }
+  if (f.lowerWick > Math.abs(f.body) * 1.5 && f.lowerWick > f.atr14 * 0.35) score += 7;  // rejection low
+  if (f.upperWick > Math.abs(f.body) * 1.5 && f.upperWick > f.atr14 * 0.35) score -= 7;  // rejection high
+  score = clamp(score, -100, 100);
+
+  const bias = score >= 12 ? 'Bullish' : score <= -12 ? 'Bearish' : 'Neutral';
+  const open = f.last.c;
+  const move = (score / 100) * 0.55 * f.atr14;
+  const close = open + move;
+  const wickUp = f.atr14 * (bias === 'Bullish' ? 0.22 : 0.34);
+  const wickDn = f.atr14 * (bias === 'Bearish' ? 0.22 : 0.34);
+  const high = Math.max(open, close) + wickUp;
+  const low = Math.min(open, close) - wickDn;
+  // Next-candle direction is close to a coin flip; keep confidence honest.
+  const confidence = Math.round(clamp(50 + Math.abs(score) * 0.32 + (f.volRatio >= 1.2 ? 3 : 0), 50, 78));
+  const structure = f.hh && f.hl ? 'HH/HL uptrend' : f.lh && f.ll ? 'LH/LL downtrend' : 'range/consolidation';
+  const reason = `${structure}, EMA9 ${f.ema9 >= f.ema21 ? 'above' : 'below'} EMA21, RSI ${round(f.rsi14, 1)}, ` +
+    `volume ${round(f.volRatio, 2)}x avg, 20-candle range ${round(f.lo20)}-${round(f.hi20)}; ` +
+    `predicted move capped at a fraction of ATR ${round(f.atr14)}.`;
+  return {
+    predicted_candle: {
+      time: Math.floor((f.last.t + GHOST_INTERVAL_MS) / 1000),
+      open: round(open), high: round(high), low: round(low), close: round(close),
+    },
+    bias, confidence, reason,
+  };
+}
+
+// Enforce the mathematical validity rules on any (e.g. LLM) prediction.
+export function validateGhostPrediction(pred, lastCandle) {
+  const p = pred?.predicted_candle;
+  if (!p || ![p.time, p.open, p.high, p.low, p.close].every(Number.isFinite)) throw new Error('Invalid ghost candle numbers');
+  if (!['Bullish', 'Bearish', 'Neutral'].includes(pred.bias)) throw new Error('Invalid ghost bias');
+  const open = lastCandle.c;
+  const close = p.close;
+  return {
+    predicted_candle: {
+      time: Math.floor((lastCandle.t + GHOST_INTERVAL_MS) / 1000),
+      open: round(open),
+      high: round(Math.max(p.high, open, close)),
+      low: round(Math.min(p.low, open, close)),
+      close: round(close),
+    },
+    bias: pred.bias,
+    confidence: Math.round(clamp(Number(pred.confidence) || 50, 0, 100)),
+    reason: String(pred.reason ?? '').slice(0, 300),
+  };
+}
+
+export function buildGhostPrompt(symbol, candles) {
+  const ks = candles.slice(-50);
+  const f = features(ks);
+  const rows = ks.map((k) => [Math.floor(k.t / 1000), k.o, k.h, k.l, k.c, k.v]);
+  return `You are an expert quantitative crypto & perpetual futures technical analyst.
+Your task is to analyze the provided 15-minute (15m) OHLCV candlestick history and predict the most probable NEXT 15-minute candlestick (Ghost Candle).
+
+Strict Analysis Rules:
+1. Evaluate market structure: trend direction, higher highs/lows, consolidation ranges, and breakout or retest attempts.
+2. Identify key chart patterns (e.g., W pattern / Double Bottom, neckline resistance, long rejection wicks as liquidity zones rather than exact lines).
+3. Analyze volume behavior relative to recent average volume (e.g., rising volume on breakout vs. low volume fakeout).
+4. Ensure mathematical validity of the predicted candle:
+   - \`high\` MUST be >= max(\`open\`, \`close\`)
+   - \`low\` MUST be <= min(\`open\`, \`close\`)
+   - \`open\` should be equal to or very close to the previous candle's \`close\`
+   - Keep the candle body and wick range realistic based on recent 15m volatility (ATR).
+
+Output Format:
+Return ONLY a valid JSON object matching this exact schema. Do not include markdown code fences, backticks, or extra text.
+
+{
+  "predicted_candle": {
+    "time": <number: unix timestamp in seconds of the next 15m candle>,
+    "open": <number>,
+    "high": <number>,
+    "low": <number>,
+    "close": <number>
+  },
+  "bias": "<Bullish | Bearish | Neutral>",
+  "confidence": <integer between 0 and 100>,
+  "reason": "<concise 1-2 sentence technical explanation citing key levels, volume, or pattern>"
+}
+
+Analyze the following 15m candlestick data for ${symbol}.
+
+Current Last Candle Timestamp (Unix seconds): ${Math.floor(f.last.t / 1000)}
+Target Next Candle Timestamp (Unix seconds): ${Math.floor((f.last.t + GHOST_INTERVAL_MS) / 1000)}
+Current Close Price: ${f.last.c}
+
+Optional Indicators:
+- Recent 14-period ATR (Volatility): ${round(f.atr14, 6)}
+- RSI (14): ${round(f.rsi14, 2)}
+- EMA 9 / EMA 21: ${round(f.ema9, 6)} / ${round(f.ema21, 6)}
+
+Last 50 Candles (JSON array of [time, open, high, low, close, volume]):
+${JSON.stringify(rows)}
+
+Predict the next 15-minute Ghost Candle and return the JSON response only.`;
+}
+
+// Fetch last 50 closed 15m candles per symbol (public data, paper-safe)
+// and return { SYMBOL: prediction }.
+export async function ghostCandles(exchange, symbols = GHOST_SYMBOLS) {
+  const out = {};
+  for (const symbol of symbols) {
+    const ks = await exchange.closedKlines(symbol, '15m', 60);
+    out[symbol] = predictGhostCandle(ks.slice(-50));
+  }
+  return out;
+}

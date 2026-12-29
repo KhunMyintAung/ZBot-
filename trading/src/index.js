@@ -15,6 +15,7 @@ zBOT Trader (Binance Spot + Futures, one or many coins)
   node src/index.js check     read-only API/account/protection preflight (MODE=testnet or live)
   node src/index.js bot       run the bot on all SYMBOLS (MODE from .env: paper | testnet | live)
   node src/index.js forex     run one Forex/Gold paper tick (MODE=paper, Yahoo public data)
+  node src/index.js ghost     next 15m Ghost Candle JSON for ZEC/SOL/HYPE/BNB (analysis only)
   node src/index.js journal-export [--format csv|json] [--out DIR]  Skill v1.1 journal export
   node src/index.js dashboard open http://localhost:8787 to watch and control the bot
   node src/index.js set-password   set the dashboard login password (needed on a VPS)
@@ -234,6 +235,11 @@ async function main() {
     if (cfg.mode !== 'paper') throw new Error('Forex paper trading is only available with MODE=paper');
     const { runForexPaperTick } = await import('./forex.js');
     console.log(JSON.stringify(await runForexPaperTick(cfg), null, 2));
+  } else if (cmd === 'ghost') {
+    const { ghostCandles, GHOST_SYMBOLS } = await import('./ghost-candle.js');
+    const ex = new Binance({ ...cfg, market: 'futures', mode: 'paper' });
+    const symbols = flags.symbols ? cfg.symbols : GHOST_SYMBOLS;
+    console.log(JSON.stringify(await ghostCandles(ex, symbols), null, 2));
   } else if (cmd === 'bot') {
     await runBot(cfg);
   } else if (cmd === 'agent') {
