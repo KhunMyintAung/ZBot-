@@ -19,6 +19,7 @@ import { ema } from './indicators.js';
 // Ghost Candle chart data: live 15m candles (testnet fallback where live is
 // region-blocked) + next-candle prediction + graded lesson for the symbol.
 const ghostCache = new Map();
+const ghostApiHits = new Map(); // ip -> timestamps, for 429 + Retry-After
 async function ghostData(symbol) {
   if (!GHOST_SYMBOLS.includes(symbol)) throw new Error(`${symbol} is not a Ghost Candle symbol`);
   const hit = ghostCache.get(symbol);
@@ -302,9 +303,17 @@ export function startDashboard(_cfg, port = 8787) {
       // GhostCandleForecastProps API for the owner's React hook:
       // GET /api/ghost-candle?symbol=ZECUSDT&timeframe=15m
       if (url.pathname === '/api/ghost-candle') {
-        const cors = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET, OPTIONS' };
+        const cors = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET, OPTIONS', 'access-control-expose-headers': 'Retry-After' };
         if (req.method === 'OPTIONS') return send(res, 204, 'text/plain', '', cors);
         if (req.method !== 'GET') return json(res, 405, { error: 'GET only' }, cors);
+        const ip = clientIp(req), now = Date.now();
+        const hits = (ghostApiHits.get(ip) ?? []).filter((t) => now - t < 60e3);
+        if (hits.length >= 120) {
+          const retryAfter = Math.max(1, Math.ceil((hits[0] + 60e3 - now) / 1000));
+          return json(res, 429, { error: 'Too many requests (120 per minute)' }, { ...cors, 'retry-after': String(retryAfter) });
+        }
+        hits.push(now); ghostApiHits.set(ip, hits);
+        if (ghostApiHits.size > 5000) ghostApiHits.clear();
         try {
           const symbol = String(url.searchParams.get('symbol') ?? 'ZECUSDT').toUpperCase();
           const d = await ghostData(symbol);
