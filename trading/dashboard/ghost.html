@@ -39,16 +39,16 @@
 </head>
 <body>
 <header>
-  <h1>👻 Ghost Candle 15m</h1><span class="live" id="wsState">● LIVE</span>
+  <h1 style="font-size:13px;letter-spacing:.12em;color:#848e9c">AI CANDLE FORECAST</h1>
   <div class="tabs" id="tabs"></div>
-  <button id="install">📲 Install</button>
+  <button id="predict" style="background:#38bdf8;color:#0b0e11;border:0;border-radius:10px;padding:9px 14px;font-weight:800">🚀 Predict Next 15m (AI Agent)</button><button id="install">📲 Install</button>
 </header>
 <section class="card">
   <div class="head">
-    <span class="sym" id="symName">ZEC</span>
+    <span class="sym" id="symName">ZEC / USDT</span><span style="background:#1e2329;border-radius:8px;padding:4px 10px">15m</span><span class="live" id="wsState">● LIVE</span>
     <span class="price" id="livePrice">–</span><span class="chg" id="chg"></span>
     <span class="bias" id="bias"></span>
-    <span class="ghostc" id="ghostClose"></span>
+    <span class="ghostc" id="ghostClose"></span><span id="countdown" style="font-weight:800;color:#38bdf8"></span>
   </div>
   <div id="chart"></div>
   <div class="meta" id="meta">Loading…</div>
@@ -113,7 +113,7 @@ async function loadData() {
 
 function renderHead(price) {
   const p = data.prediction;
-  document.getElementById('symName').textContent = symbol.replace('USDT', '');
+  document.getElementById('symName').textContent = symbol.replace('USDT', ' / USDT');
   if (price) document.getElementById('livePrice').textContent = pf(price);
   const biasEl = document.getElementById('bias');
   biasEl.textContent = `👻 ${p.bias} ${p.confidence}%`;
@@ -148,6 +148,7 @@ function connectWs() {
       if (!k || !mainSeries) return;
       const bar = { time: Math.floor(k.t / 1000), open: +k.o, high: +k.h, low: +k.l, close: +k.c };
       if (data?.forming && bar.time !== Math.floor(data.forming.t / 1000)) { start(); return; }
+      lastTick = Date.now();
       mainSeries.update(bar);
       volumeSeries?.update({ time: bar.time, value: +k.v, color: bar.close >= bar.open ? 'rgba(14,203,129,0.45)' : 'rgba(246,70,93,0.45)' });
       document.getElementById('livePrice').textContent = pf(bar.close);
@@ -179,6 +180,25 @@ async function start() {
     document.getElementById('meta').textContent = 'Data မရပါ: ' + e.message;
   }
 }
+document.getElementById('predict').onclick = () => start();
+// Numbers run every second: countdown + fallback 1s poll when WS is quiet.
+let lastTick = 0;
+setInterval(() => {
+  if (!data) return;
+  const end = data.prediction.predicted_candle.time * 1000 + 15 * 60 * 1000;
+  const left = Math.max(0, Math.floor((end - Date.now()) / 1000));
+  const mm = String(Math.floor(left / 60)).padStart(2, '0'), ss = String(left % 60).padStart(2, '0');
+  const el = document.getElementById('countdown');
+  if (el) el.textContent = '⏳ ' + mm + ':' + ss;
+  if (Date.now() - lastTick > 2500 && document.visibilityState === 'visible') {
+    fetch('/api/ghost-public?symbol=' + symbol).then(r => r.json()).then(d => {
+      if (d.forming && mainSeries) {
+        mainSeries.update(toBar(d.forming));
+        document.getElementById('livePrice').textContent = pf(d.forming.c);
+      }
+    }).catch(() => {});
+  }
+}, 1000);
 start();
 setInterval(() => { if (document.visibilityState === 'visible') loadData().catch(() => {}); }, 30000);
 
