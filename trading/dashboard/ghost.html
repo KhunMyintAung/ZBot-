@@ -222,6 +222,8 @@
   .chip{display:inline-flex;align-items:center;gap:4px;border-radius:6px;padding:2px 8px;font-size:11px;font-weight:600;border:1px solid}
   .chips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
   .conf-badge{border-radius:99px;padding:2px 10px;font-size:12px;font-weight:700;border:1px solid}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.45}}
+  .skeleton{animation:pulse 1.4s ease-in-out infinite}
   footer {
     color: var(--muted);
     font-size: 11px;
@@ -269,7 +271,7 @@
     <div class="insight" style="background:#12161f">
       <div style="display:flex;justify-content:space-between;align-items:center"><h3 style="margin:0">AI Next 15m Bias</h3><span class="chip" id="symChip" style="color:#848e9c;border-color:#232d3b">ZEC / USDT</span></div>
       <div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px">
-        <div class="bigbias" id="biasBig">–</div>
+        <div class="bigbias skeleton" id="biasBig">Loading…</div>
         <span class="conf-badge" id="confBadge">–% conf.</span>
       </div>
       <div class="meta" style="display:flex;justify-content:space-between;margin-top:14px"><span>Model Confidence</span><span id="confText">–/100</span></div>
@@ -442,6 +444,7 @@ function renderHead(price) {
   tabs.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.sym === symbol)));
 
   const bb = document.getElementById('biasBig');
+  bb.classList.remove('skeleton');
   bb.textContent = p.bias.toUpperCase() + (p.bias === 'Bullish' ? ' ↗' : p.bias === 'Bearish' ? ' ↘' : ' →');
   bb.style.color = col;
   document.getElementById('confText').textContent = p.confidence + '/100';
@@ -522,7 +525,7 @@ async function start() {
         }
       }).catch(() => {});
   } catch (e) {
-    document.getElementById('meta').textContent = 'Data မရပါ: ' + e.message;
+    document.getElementById('meta').innerHTML = 'Forecast Unavailable: ' + e.message + ' <button onclick="start()" style="background:#1e2329;color:#eaecef;border:1px solid #2b3139;border-radius:8px;padding:4px 12px;font-weight:700">Retry now</button>';
   }
 }
 
