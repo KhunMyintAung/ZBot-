@@ -27,11 +27,11 @@ async function ghostData(symbol) {
   let source = (process.env.GHOST_DATA_SOURCE ?? 'live').toLowerCase() === 'testnet' ? 'testnet' : 'live';
   let raw;
   try {
-    raw = await new Binance({ ...cfg, market: 'futures', mode: 'paper', paperDataSource: source }).klines(symbol, '15m', { limit: 61 });
+    raw = await new Binance({ ...cfg, market: 'futures', mode: 'paper', paperDataSource: source }).klines(symbol, '1h', { limit: 61 });
   } catch (e) {
     if (source !== 'live') throw e;
     source = 'testnet';
-    raw = await new Binance({ ...cfg, market: 'futures', mode: 'paper', paperDataSource: source }).klines(symbol, '15m', { limit: 61 });
+    raw = await new Binance({ ...cfg, market: 'futures', mode: 'paper', paperDataSource: source }).klines(symbol, '1h', { limit: 61 });
   }
   const forming = raw.at(-1)?.closeT >= Date.now() ? raw.at(-1) : null;
   const ks = raw.filter((k) => k.closeT < Date.now());
@@ -301,7 +301,7 @@ export function startDashboard(_cfg, port = 8787) {
       }
 
       // GhostCandleForecastProps API for the owner's React hook:
-      // GET /api/ghost-candle?symbol=ZECUSDT&timeframe=15m
+      // GET /api/ghost-candle?symbol=ZECUSDT&timeframe=1h
       if (url.pathname === '/api/ghost-candle') {
         const cors = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET, OPTIONS', 'access-control-expose-headers': 'Retry-After' };
         if (req.method === 'OPTIONS') return send(res, 204, 'text/plain', '', cors);
@@ -322,7 +322,7 @@ export function startDashboard(_cfg, port = 8787) {
           const fmt = (v) => v >= 1 ? v.toFixed(2) : v.toFixed(5);
           const payload = {
             symbol: symbol.replace('USDT', ' / USDT'),
-            timeframe: String(url.searchParams.get('timeframe') ?? '15m'),
+            timeframe: String(url.searchParams.get('timeframe') ?? '1h'),
             bias: d.prediction.bias.toUpperCase(),
             confidence: d.prediction.confidence,
             ohlc: { open: fmt(g.open), high: fmt(g.high), low: fmt(g.low), close: fmt(g.close) },

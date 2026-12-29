@@ -1,8 +1,8 @@
 [Unit]
-Description=Post ZBot Ghost Candle every 15 minutes
+Description=Post ZBot Ghost Candle every hour
 
 [Timer]
-OnCalendar=*:0/15:20
+OnCalendar=*:00:20
 Persistent=false
 Unit=zbot-ghost.service
 

@@ -240,7 +240,7 @@
     <div class="brand"><span class="brand-dot"></span>AI CANDLE FORECAST</div>
     <div class="actions">
       <div class="tabs" id="tabs"></div>
-      <button class="btn-primary" id="predict">Predict Next 15m</button>
+      <button class="btn-primary" id="predict">Predict Next 1H</button>
       <button id="install">Install</button>
     </div>
   </header>
@@ -249,7 +249,7 @@
     <div class="head">
       <div class="head-left">
         <span class="sym" id="symName">ZEC / USDT</span>
-        <span class="tf">15m</span>
+        <span class="tf">1H</span>
         <span class="live-badge" id="wsState">● LIVE</span>
         <div class="price-row">
           <span class="price" id="livePrice">–</span>
@@ -269,7 +269,7 @@
 
   <div class="insights" style="grid-template-columns:repeat(auto-fit,minmax(280px,1fr))">
     <div class="insight" style="background:#12161f">
-      <div style="display:flex;justify-content:space-between;align-items:center"><h3 style="margin:0">AI Next 15m Bias</h3><span class="chip" id="symChip" style="color:#848e9c;border-color:#232d3b">ZEC / USDT</span></div>
+      <div style="display:flex;justify-content:space-between;align-items:center"><h3 style="margin:0">AI Next 1H Bias</h3><span class="chip" id="symChip" style="color:#848e9c;border-color:#232d3b">ZEC / USDT</span></div>
       <div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px">
         <div class="bigbias skeleton" id="biasBig">Loading…</div>
         <span class="conf-badge" id="confBadge">–% conf.</span>
@@ -383,7 +383,7 @@ async function loadData() {
     // Ghost candle ကို နောက်ဆုံး Real candle ရဲ့ ကပ်ရက် +15m နေရာမှာ အတိအကျပြမယ်
     const g = d.prediction.predicted_candle;
     const lastRealTime = bars.length ? bars[bars.length - 1].time : g.time;
-    const ghostTime = Math.max(g.time, lastRealTime + 900);
+    const ghostTime = Math.max(g.time, lastRealTime + 3600);
     ghostSeries.setData([{ time: ghostTime, open: g.open, high: g.high, low: g.low, close: g.close }]);
 
     // EMA21 gold line + Resistance/Support dashed lines + pattern label (owner screenshot style)
@@ -506,7 +506,7 @@ function renderHead(price, det) {
 function connectWs() {
   if (ws) { try { ws.close(); } catch {} }
   const wsEl = document.getElementById('wsState');
-  ws = new WebSocket(`wss://fstream.binance.com/ws/${symbol.toLowerCase()}@kline_15m`);
+  ws = new WebSocket(`wss://fstream.binance.com/ws/${symbol.toLowerCase()}@kline_1h`);
   ws.onopen = () => {
     wsEl.textContent = '● LIVE';
     wsEl.classList.remove('offline');
@@ -560,7 +560,7 @@ document.getElementById('predict').onclick = () => start();
 
 setInterval(() => {
   if (!data) return;
-  const end = data.prediction.predicted_candle.time * 1000 + 15 * 60 * 1000;
+  const end = data.prediction.predicted_candle.time * 1000 + 60 * 60 * 1000;
   const left = Math.max(0, Math.floor((end - Date.now()) / 1000));
   const mm = String(Math.floor(left / 60)).padStart(2, '0');
   const ss = String(left % 60).padStart(2, '0');

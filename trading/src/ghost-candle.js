@@ -6,7 +6,7 @@
 import { ema, rsi, atr } from './indicators.js';
 
 export const GHOST_SYMBOLS = ['ZECUSDT', 'WLDUSDT']; // owner: Zcash + WLD only
-export const GHOST_INTERVAL_MS = 15 * 60 * 1000;
+export const GHOST_INTERVAL_MS = 60 * 60 * 1000;
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const round = (v, d = 4) => Number(v.toFixed(d));
@@ -137,7 +137,7 @@ export function buildGhostPrompt(symbol, candles, lesson = {}) {
   const f = features(ks);
   const rows = ks.map((k) => [Math.floor(k.t / 1000), k.o, k.h, k.l, k.c, k.v]);
   return `You are an expert quantitative crypto & perpetual futures technical analyst.
-Your task is to analyze the provided 15-minute (15m) OHLCV candlestick history and predict the most probable NEXT 15-minute candlestick (Ghost Candle).
+Your task is to analyze the provided 1-hour (1H) OHLCV candlestick history and predict the most probable NEXT 1-hour candlestick (Ghost Candle).
 
 Strict Analysis Rules:
 1. Evaluate market structure: trend direction, higher highs/lows, consolidation ranges, and breakout or retest attempts.
@@ -147,7 +147,7 @@ Strict Analysis Rules:
    - \`high\` MUST be >= max(\`open\`, \`close\`)
    - \`low\` MUST be <= min(\`open\`, \`close\`)
    - \`open\` should be equal to or very close to the previous candle's \`close\`
-   - Keep the candle body and wick range realistic based on recent 15m volatility (ATR).
+   - Keep the candle body and wick range realistic based on recent 1H volatility (ATR).
 5. Do NOT default to Neutral unless the last 5 candles have a range smaller than 0.5 * ATR.
 6. Learn from your recent graded predictions for this symbol (below the data). If the same bias missed repeatedly, do NOT repeat it without fresh confirming evidence (new volume delta + EMA cross + level rejection). In a ranging market, expect mean reversion toward EMA21/support-resistance midpoint instead of trend continuation. If RSI is oversold (<35) near support, a Bearish call needs a fresh breakdown close, not just downtrend context; likewise Bullish into overbought resistance needs a fresh breakout close.
 7. For your predicted_candle:
@@ -159,7 +159,7 @@ Return ONLY a valid JSON object matching this exact schema. Do not include markd
 
 {
   "predicted_candle": {
-    "time": <number: unix timestamp in seconds of the next 15m candle>,
+    "time": <number: unix timestamp in seconds of the next 1H candle>,
     "open": <number>,
     "high": <number>,
     "low": <number>,
@@ -170,7 +170,7 @@ Return ONLY a valid JSON object matching this exact schema. Do not include markd
   "reason": "<concise 1-2 sentence technical explanation citing key levels, volume, or pattern>"
 }
 
-Analyze the following 15m candlestick data for ${symbol}.
+Analyze the following 1H candlestick data for ${symbol}.
 
 Current Last Candle Timestamp (Unix seconds): ${Math.floor(f.last.t / 1000)}
 Target Next Candle Timestamp (Unix seconds): ${Math.floor((f.last.t + GHOST_INTERVAL_MS) / 1000)}
@@ -192,7 +192,7 @@ Predict the next 15-minute Ghost Candle and return the JSON response only.`;
 export async function ghostCandles(exchange, symbols = GHOST_SYMBOLS, lessons = {}) {
   const out = {};
   for (const symbol of symbols) {
-    const ks = await exchange.closedKlines(symbol, '15m', 60);
+    const ks = await exchange.closedKlines(symbol, '1h', 60);
     out[symbol] = predictGhostCandle(ks.slice(-50), lessons[symbol]);
   }
   return out;
