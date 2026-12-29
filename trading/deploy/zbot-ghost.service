@@ -1,12 +1,17 @@
 [Unit]
 Description=ZBot Ghost Candle 15m Telegram post (analysis only)
-After=network-online.target
-Wants=network-online.target
+After=network-online.target zbot-http-proxy.service
+Wants=network-online.target zbot-http-proxy.service
 
 [Service]
 Type=oneshot
 User=zbot
 WorkingDirectory=/opt/zbot/trading
+Environment=HTTP_PROXY=http://127.0.0.1:8118
+Environment=HTTPS_PROXY=http://127.0.0.1:8118
+Environment=NO_PROXY=127.0.0.1,localhost
+Environment=NODE_OPTIONS=--use-env-proxy
+Environment=GHOST_DATA_SOURCE=live
 ExecStart=/usr/bin/node src/ghost-telegram.js
 UMask=0077
 NoNewPrivileges=true

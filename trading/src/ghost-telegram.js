@@ -1,21 +1,60 @@
-// Post the 15m Ghost Candle predictions to Telegram every 15 minutes.
-// Run by the zbot-ghost systemd timer on the VPS (see deploy/). Deduped by
-// predicted candle time in state/ghost-telegram.json: one post per candle,
-// an uncertain send is never resent. Analysis only, never an order.
+// Post the 15m Ghost Candle predictions to Telegram every 15 minutes,
+// using LIVE Binance public data (VPS reaches it via the Singapore Outline
+// proxy; GHOST_DATA_SOURCE=testnet overrides). Every prediction is recorded
+// in state/ghost-history.json; when the real candle closes it is graded
+// (direction hit, close error, range coverage) and the lesson adjusts the
+// next prediction's move size and confidence per symbol. Run by the
+// zbot-ghost systemd timer. Deduped by candle time; analysis only.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Binance } from './binance.js';
-import { ghostCandles, GHOST_SYMBOLS } from './ghost-candle.js';
+import { predictGhostCandle, GHOST_SYMBOLS } from './ghost-candle.js';
 import { loadConfig, STATE_DIR } from './config.js';
 import { mmtTime, priceStr } from './plain.js';
 
 const icon = (bias) => (bias === 'Bullish' ? '🟢' : bias === 'Bearish' ? '🔴' : '⚪');
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
-export function formatGhostTelegram(preds) {
+// Grade one recorded prediction against the real closed candle.
+export function gradeGhost(record, actual) {
+  const p = record.pred.predicted_candle;
+  const predDir = Math.sign(p.close - p.open);
+  const actualDir = Math.sign(actual.c - actual.o);
+  return {
+    ...record,
+    actual: { o: actual.o, h: actual.h, l: actual.l, c: actual.c },
+    hit: predDir !== 0 && predDir === actualDir,
+    closeErrPct: Number((((actual.c - p.close) / p.close) * 100).toFixed(3)),
+    rangeCovered: actual.h <= p.high && actual.l >= p.low,
+    gradedAt: new Date().toISOString(),
+  };
+}
+
+// Lesson per symbol from the last 40 graded predictions: scale the predicted
+// move toward how far price really moved, and shift confidence by hit rate.
+export function ghostLessons(records) {
+  const lessons = {};
+  for (const symbol of GHOST_SYMBOLS) {
+    const graded = records.filter((r) => r.symbol === symbol && r.actual).slice(-40);
+    if (!graded.length) { lessons[symbol] = { samples: 0, hits: 0, moveFactor: 1, confidenceAdj: 0 }; continue; }
+    const hits = graded.filter((r) => r.hit).length;
+    const ratios = graded
+      .map((r) => Math.abs(r.actual.c - r.actual.o) / Math.abs(r.pred.predicted_candle.close - r.pred.predicted_candle.open))
+      .filter((x) => Number.isFinite(x) && x > 0);
+    const moveFactor = ratios.length
+      ? clamp(ratios.reduce((a, b) => a + b, 0) / ratios.length, 0.5, 1.5) : 1;
+    const confidenceAdj = graded.length >= 8
+      ? Math.round(clamp(((hits / graded.length) - 0.5) * 20, -10, 10)) : 0;
+    lessons[symbol] = { samples: graded.length, hits, moveFactor: Number(moveFactor.toFixed(2)), confidenceAdj };
+  }
+  return lessons;
+}
+
+export function formatGhostTelegram(preds, { graded = [], lessons = {}, source = 'live' } = {}) {
   const first = Object.values(preds)[0];
   const at = first.predicted_candle.time * 1000;
-  const lines = [`👻 Ghost Candle 15m — ${mmtTime(at)}`, ''];
+  const lines = [`👻 Ghost Candle 15m (${source === 'live' ? 'Live data' : 'Testnet data'}) — ${mmtTime(at)}`, ''];
   for (const symbol of GHOST_SYMBOLS) {
     const p = preds[symbol];
     if (!p) continue;
@@ -23,29 +62,78 @@ export function formatGhostTelegram(preds) {
     lines.push(`${icon(p.bias)} ${symbol.replace('USDT', '')} ${p.bias} ${p.confidence}%`);
     lines.push(`O ${priceStr(c.open)} · H ${priceStr(c.high)} · L ${priceStr(c.low)} · C ${priceStr(c.close)}`);
   }
+  if (graded.length) {
+    lines.push('', '📚 အရင် candle အဖြေ (သင်ခန်းစာ):');
+    for (const r of graded) {
+      const lesson = lessons[r.symbol];
+      lines.push(`${r.hit ? '✅' : '❌'} ${r.symbol.replace('USDT', '')} ခန့်မှန်း C ${priceStr(r.pred.predicted_candle.close)} → အမှန် C ${priceStr(r.actual.c)}` +
+        (lesson?.samples ? ` · မှန် ${lesson.hits}/${lesson.samples}` : ''));
+    }
+  }
   lines.push('', 'နောက် 15m candle ခန့်မှန်းချက်သက်သက်ပါ၊ trade signal မဟုတ်၊ အမြတ်အာမခံမဟုတ်။');
   return lines.join('\n');
 }
 
-export async function postGhostTelegram(cfg, { fetchImpl = fetch, stateFile = path.join(STATE_DIR, 'ghost-telegram.json') } = {}) {
-  const ex = new Binance({ ...cfg, market: 'futures', mode: 'paper' });
-  const preds = await ghostCandles(ex, GHOST_SYMBOLS);
+export async function postGhostTelegram(cfg, {
+  fetchImpl = fetch,
+  stateFile = path.join(STATE_DIR, 'ghost-telegram.json'),
+  historyFile = path.join(STATE_DIR, 'ghost-history.json'),
+} = {}) {
+  const source = (process.env.GHOST_DATA_SOURCE ?? 'live').toLowerCase() === 'testnet' ? 'testnet' : 'live';
+  const ex = new Binance({ ...cfg, market: 'futures', mode: 'paper', paperDataSource: source });
+  let history = { records: [] };
+  try { history = JSON.parse(fs.readFileSync(historyFile, 'utf8')); } catch { /* first run */ }
+  history.records ??= [];
+
+  const candlesBySymbol = {};
+  for (const symbol of GHOST_SYMBOLS) {
+    candlesBySymbol[symbol] = await ex.closedKlines(symbol, '15m', 60);
+  }
+  // Grade every ungraded prediction whose real candle has now closed.
+  const gradedNow = [];
+  history.records = history.records.map((r) => {
+    if (r.actual) return r;
+    const actual = candlesBySymbol[r.symbol]?.find((k) => k.t === r.pred.predicted_candle.time * 1000);
+    if (!actual) return r;
+    const graded = gradeGhost(r, actual);
+    gradedNow.push(graded);
+    return graded;
+  });
+  const lessons = ghostLessons(history.records);
+  const preds = {};
+  for (const symbol of GHOST_SYMBOLS) {
+    preds[symbol] = predictGhostCandle(candlesBySymbol[symbol].slice(-50), lessons[symbol]);
+  }
   const candleTime = Object.values(preds)[0].predicted_candle.time;
   let prev = {};
   try { prev = JSON.parse(fs.readFileSync(stateFile, 'utf8')); } catch { /* first run */ }
-  if (prev.candleTime === candleTime) return { skipped: true, candleTime };
+  const saveHistory = () => {
+    fs.mkdirSync(path.dirname(historyFile), { recursive: true, mode: 0o700 });
+    history.records = history.records.slice(-500);
+    fs.writeFileSync(historyFile, JSON.stringify(history, null, 1), { mode: 0o600 });
+  };
+  if (prev.candleTime === candleTime) { saveHistory(); return { skipped: true, candleTime, graded: gradedNow.length }; }
+
   const token = (process.env.TELEGRAM_BOT_TOKEN ?? '').trim();
   const chatId = (process.env.TELEGRAM_GROUP_ID ?? '').trim();
   if (!token || !chatId) throw new Error('TELEGRAM_BOT_TOKEN / TELEGRAM_GROUP_ID missing in .env');
   const res = await fetchImpl(`https://api.telegram.org/bot${token}/sendMessage`, {
     method: 'POST', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ chat_id: chatId, text: formatGhostTelegram(preds), disable_web_page_preview: true }),
+    body: JSON.stringify({
+      chat_id: chatId,
+      text: formatGhostTelegram(preds, { graded: gradedNow, lessons, source }),
+      disable_web_page_preview: true,
+    }),
   });
   const body = await res.json().catch(() => null);
   if (!body?.ok) throw new Error(`Telegram ghost post failed: ${body?.description ?? res.status}`);
+  for (const symbol of GHOST_SYMBOLS) {
+    history.records.push({ symbol, pred: preds[symbol], source, at: new Date().toISOString() });
+  }
+  saveHistory();
   fs.mkdirSync(path.dirname(stateFile), { recursive: true, mode: 0o700 });
   fs.writeFileSync(stateFile, JSON.stringify({ candleTime, messageId: body.result.message_id, at: new Date().toISOString() }), { mode: 0o600 });
-  return { skipped: false, candleTime, messageId: body.result.message_id };
+  return { skipped: false, candleTime, messageId: body.result.message_id, graded: gradedNow.length, source, lessons };
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

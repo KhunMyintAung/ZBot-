@@ -12,6 +12,41 @@ import {
   currentSettings, saveSettings as saveSettingsShared, keyStatus, saveKeys, chartData, parseCsv,
 } from './service.js';
 import { FOREX_SYMBOLS, forexPnl } from './forex.js';
+import { predictGhostCandle, GHOST_SYMBOLS } from './ghost-candle.js';
+import { ghostLessons } from './ghost-telegram.js';
+import { ema } from './indicators.js';
+
+// Ghost Candle chart data: live 15m candles (testnet fallback where live is
+// region-blocked) + next-candle prediction + graded lesson for the symbol.
+const ghostCache = new Map();
+async function ghostData(symbol) {
+  if (!GHOST_SYMBOLS.includes(symbol)) throw new Error(`${symbol} is not a Ghost Candle symbol`);
+  const hit = ghostCache.get(symbol);
+  if (hit && Date.now() - hit.at < 30000) return hit.data;
+  let source = (process.env.GHOST_DATA_SOURCE ?? 'live').toLowerCase() === 'testnet' ? 'testnet' : 'live';
+  let ks;
+  try {
+    ks = await new Binance({ ...cfg, market: 'futures', mode: 'paper', paperDataSource: source }).closedKlines(symbol, '15m', 60);
+  } catch (e) {
+    if (source !== 'live') throw e;
+    source = 'testnet';
+    ks = await new Binance({ ...cfg, market: 'futures', mode: 'paper', paperDataSource: source }).closedKlines(symbol, '15m', 60);
+  }
+  let records = [];
+  try { records = JSON.parse(fs.readFileSync(path.join(STATE_DIR, 'ghost-history.json'), 'utf8')).records ?? []; } catch { /* none yet */ }
+  const lesson = ghostLessons(records)[symbol];
+  const candles = ks.slice(-50);
+  const closes = ks.map((k) => k.c);
+  const e9 = ema(closes, 9), e21 = ema(closes, 21);
+  const data = {
+    symbol, source, lesson,
+    prediction: predictGhostCandle(candles, lesson),
+    candles: candles.map((k, i) => ({ ...k, e9: e9[ks.length - 50 + i], e21: e21[ks.length - 50 + i] })),
+    graded: records.filter((r) => r.symbol === symbol && r.actual).slice(-5),
+  };
+  ghostCache.set(symbol, { at: Date.now(), data });
+  return data;
+}
 import {
   verifyPassword, newSession, validSession, endSession, sessionCookie, clearCookie, cookieToken,
   loginAllowed, loginFailed, loginOk,
@@ -267,6 +302,7 @@ export function startDashboard(_cfg, port = 8787) {
         if (url.pathname === '/api/settings') return json(res, 200, currentSettings());
         if (url.pathname === '/api/keys') return json(res, 200, keyStatus());
         if (url.pathname === '/api/chart') return json(res, 200, await chartData(cfg, String(url.searchParams.get('symbol') ?? cfg.symbol).toUpperCase()));
+        if (url.pathname === '/api/ghost') return json(res, 200, await ghostData(String(url.searchParams.get('symbol') ?? 'ZECUSDT').toUpperCase()));
         return send(res, 404, 'text/plain', 'not found');
       }
 
