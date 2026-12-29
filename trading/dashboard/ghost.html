@@ -25,6 +25,15 @@
   #chart{width:100%;height:52vh;min-height:340px}
   .meta{color:#848e9c;font-size:13px;margin-top:8px}
   footer{color:#848e9c;font-size:12px;text-align:center;padding:4px 16px 22px}
+  .insights{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin:0 12px}
+  .insight{background:#11161d;border:1px solid #1e2a33;border-radius:14px;padding:14px}
+  .insight h3{margin:0 0 8px;font-size:12px;letter-spacing:.08em;color:#848e9c;font-weight:600}
+  .bigbias{font-size:28px;font-weight:800}
+  .bar{height:8px;background:#1e2329;border-radius:99px;overflow:hidden;margin-top:10px}
+  .bar i{display:block;height:100%;background:linear-gradient(90deg,#38bdf8,#0ecb81);border-radius:99px;transition:width .6s}
+  .ohlc{font-size:17px;font-weight:700;line-height:1.7}
+  .reason{color:#b7bdc6;font-size:14px;line-height:1.55}
+  .chg{font-weight:700}
 </style>
 <script src="https://unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
 </head>
@@ -37,18 +46,23 @@
 <section class="card">
   <div class="head">
     <span class="sym" id="symName">ZEC</span>
-    <span class="price" id="livePrice">–</span>
+    <span class="price" id="livePrice">–</span><span class="chg" id="chg"></span>
     <span class="bias" id="bias"></span>
     <span class="ghostc" id="ghostClose"></span>
   </div>
   <div id="chart"></div>
   <div class="meta" id="meta">Loading…</div>
 </section>
+<div class="insights">
+  <div class="insight"><h3>🚀 AI NEXT 15M BIAS</h3><div class="bigbias" id="biasBig">–</div><div class="meta" id="confText"></div><div class="bar"><i id="confBar" style="width:0%"></i></div></div>
+  <div class="insight"><h3>🎯 PREDICTED CANDLE TARGET</h3><div class="ohlc" id="predOhlc">–</div><div class="meta" id="predNet"></div></div>
+  <div class="insight"><h3>🤖 AGENT REASONING</h3><div class="reason" id="reason">–</div></div>
+</div>
 <footer>အရောင်ဖျော့ = AI ခန့်မှန်း Ghost candle · အရောင်ထင်း = Real candle (live)<br>Analysis သက်သက်၊ trade signal မဟုတ်၊ အမြတ်အာမခံမဟုတ်</footer>
 <script>
 const SYMS = ['ZECUSDT', 'WLDUSDT'];
 let symbol = 'ZECUSDT';
-let chart, mainSeries, ghostSeries, ws, data = null;
+let chart, mainSeries, ghostSeries, volumeSeries, ws, data = null;
 const pf = (v) => v >= 1000 ? v.toLocaleString('en-US', {maximumFractionDigits:1}) : v >= 1 ? v.toFixed(3) : v.toFixed(5);
 const hm = (t) => new Date(t).toLocaleTimeString('en-GB', {hour:'2-digit', minute:'2-digit', timeZone:'Asia/Rangoon'});
 const toBar = (k) => ({ time: Math.floor(k.t / 1000), open: k.o, high: k.h, low: k.l, close: k.c });
@@ -73,6 +87,8 @@ function makeChart() {
     upColor: '#0ecb81', downColor: '#f6465d', borderVisible: false,
     wickUpColor: '#0ecb81', wickDownColor: '#f6465d',
   });
+  volumeSeries = chart.addHistogramSeries({ priceFormat: { type: 'volume' }, priceScaleId: '' });
+  volumeSeries.priceScale().applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
   ghostSeries = chart.addCandlestickSeries({
     upColor: 'rgba(14,203,129,0.18)', downColor: 'rgba(246,70,93,0.18)',
     borderUpColor: '#f0b90b', borderDownColor: '#f0b90b', borderVisible: true,
@@ -88,9 +104,10 @@ async function loadData() {
   const bars = d.candles.map(toBar);
   if (d.forming) bars.push(toBar(d.forming));
   mainSeries.setData(bars);
+  volumeSeries.setData(bars.map((b, i) => ({ time: b.time, value: (i < d.candles.length ? d.candles[i] : d.forming)?.v ?? 0, color: b.close >= b.open ? 'rgba(14,203,129,0.45)' : 'rgba(246,70,93,0.45)' })));
   const g = d.prediction.predicted_candle;
   ghostSeries.setData([{ time: g.time, open: g.open, high: g.high, low: g.low, close: g.close }]);
-  chart.timeScale().fitContent();
+  chart.timeScale().fitContent(); chart.timeScale().applyOptions({ rightOffset: 7 });
   renderHead(d.forming?.c);
 }
 
@@ -107,6 +124,17 @@ function renderHead(price) {
     `${p.engine ? 'AI: ' + p.engine + ' · ' : ''}${data.source === 'live' ? 'Live data' : 'Testnet data'} · ` +
     `${lesson.samples ? '📚 မှန် ' + lesson.hits + '/' + lesson.samples : '📚 သင်ခန်းစာ စုနေဆဲ'} · နောက် candle ${hm(p.predicted_candle.time * 1000)} MMT`;
   tabs.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.sym === symbol)));
+  const col = p.bias === 'Bullish' ? '#0ecb81' : p.bias === 'Bearish' ? '#f6465d' : '#848e9c';
+  const bb = document.getElementById('biasBig');
+  bb.textContent = p.bias.toUpperCase() + (p.bias === 'Bullish' ? ' ↗' : p.bias === 'Bearish' ? ' ↘' : ' →');
+  bb.style.color = col;
+  document.getElementById('confText').textContent = p.confidence + '% Confidence';
+  document.getElementById('confBar').style.width = p.confidence + '%';
+  const g = p.predicted_candle;
+  document.getElementById('predOhlc').textContent = `O: ${pf(g.open)}  H: ${pf(g.high)}  L: ${pf(g.low)}  C: ${pf(g.close)}`;
+  const net = (g.close - g.open) / g.open * 100;
+  document.getElementById('predNet').innerHTML = `Estimated Net: <b style="color:${net >= 0 ? '#0ecb81' : '#f6465d'}">${net >= 0 ? '+' : ''}${net.toFixed(2)}%</b>`;
+  document.getElementById('reason').textContent = p.reason || '–';
 }
 
 // REAL LIVE: Binance websocket, forming candle updates every tick.
@@ -121,6 +149,7 @@ function connectWs() {
       const bar = { time: Math.floor(k.t / 1000), open: +k.o, high: +k.h, low: +k.l, close: +k.c };
       if (data?.forming && bar.time !== Math.floor(data.forming.t / 1000)) { start(); return; }
       mainSeries.update(bar);
+      volumeSeries?.update({ time: bar.time, value: +k.v, color: bar.close >= bar.open ? 'rgba(14,203,129,0.45)' : 'rgba(246,70,93,0.45)' });
       document.getElementById('livePrice').textContent = pf(bar.close);
       document.getElementById('livePrice').style.color = bar.close >= bar.open ? '#0ecb81' : '#f6465d';
     } catch {}
@@ -137,6 +166,15 @@ async function start() {
     if (!chart) makeChart();
     await loadData();
     connectWs();
+    fetch('https://data-api.binance.vision/api/v3/ticker/24hr?symbol=' + symbol)
+      .then(r => r.json()).then(t => {
+        const c = parseFloat(t.priceChangePercent);
+        if (Number.isFinite(c)) {
+          const el = document.getElementById('chg');
+          el.textContent = `(${c >= 0 ? '+' : ''}${c.toFixed(2)}%)`;
+          el.style.color = c >= 0 ? '#0ecb81' : '#f6465d';
+        }
+      }).catch(() => {});
   } catch (e) {
     document.getElementById('meta').textContent = 'Data မရပါ: ' + e.message;
   }
