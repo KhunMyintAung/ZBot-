@@ -448,8 +448,8 @@ function detectPattern(view) {
   found.sort((a, b) => (rank[b.name] || 0) - (rank[a.name] || 0));
   return {
     pattern: found[0] || null,
-    resistance: highs.length ? highs.at(-1).p : Math.max(...view.map(c => c.h)),
-    support: lows.length ? lows.at(-1).p : Math.min(...view.map(c => c.l)),
+    resistance: (() => { const px = view.at(-1).c; const above = highs.map(x => x.p).filter(v => v > px); return above.length ? Math.min(...above) : Math.max(...view.slice(-20).map(c => c.h)); })(),
+    support: (() => { const px = view.at(-1).c; const below = lows.map(x => x.p).filter(v => v < px); return below.length ? Math.max(...below) : Math.min(...view.slice(-20).map(c => c.l)); })(),
   };
 }
 
