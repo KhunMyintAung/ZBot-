@@ -20,38 +20,39 @@ import { ema } from './indicators.js';
 // region-blocked) + next-candle prediction + graded lesson for the symbol.
 const ghostCache = new Map();
 const ghostApiHits = new Map(); // ip -> timestamps, for 429 + Retry-After
-async function ghostData(symbol) {
+async function ghostData(symbol, tf = '1h') {
+  tf = tf === '15m' ? '15m' : '1h';
   if (!GHOST_SYMBOLS.includes(symbol)) throw new Error(`${symbol} is not a Ghost Candle symbol`);
-  const hit = ghostCache.get(symbol);
+  const hit = ghostCache.get(symbol + tf);
   if (hit && Date.now() - hit.at < 800) return hit.data;
   let source = (process.env.GHOST_DATA_SOURCE ?? 'live').toLowerCase() === 'testnet' ? 'testnet' : 'live';
   let raw;
   try {
-    raw = await new Binance({ ...cfg, market: 'futures', mode: 'paper', paperDataSource: source }).klines(symbol, '1h', { limit: 61 });
+    raw = await new Binance({ ...cfg, market: 'futures', mode: 'paper', paperDataSource: source }).klines(symbol, tf, { limit: 61 });
   } catch (e) {
     if (source !== 'live') throw e;
     source = 'testnet';
-    raw = await new Binance({ ...cfg, market: 'futures', mode: 'paper', paperDataSource: source }).klines(symbol, '1h', { limit: 61 });
+    raw = await new Binance({ ...cfg, market: 'futures', mode: 'paper', paperDataSource: source }).klines(symbol, tf, { limit: 61 });
   }
   const forming = raw.at(-1)?.closeT >= Date.now() ? raw.at(-1) : null;
   const ks = raw.filter((k) => k.closeT < Date.now());
   let records = [];
   try { records = JSON.parse(fs.readFileSync(path.join(STATE_DIR, 'ghost-history.json'), 'utf8')).records ?? []; } catch { /* none yet */ }
-  const lesson = ghostLessons(records)[symbol];
+  const lesson = ghostLessons(records, tf)[symbol];
   const candles = ks.slice(-50);
   const closes = ks.map((k) => k.c);
   const e9 = ema(closes, 9), e21 = ema(closes, 21);
   // Prefer the recorded AI prediction for the candle now forming.
   const recorded = forming
-    ? records.filter((r) => r.symbol === symbol && r.pred.predicted_candle.time === Math.floor(forming.t / 1000)).at(-1)?.pred
+    ? records.filter((r) => r.symbol === symbol && (r.tf ?? '15m') === tf && r.pred.predicted_candle.time === Math.floor(forming.t / 1000)).at(-1)?.pred
     : null;
   const data = {
-    symbol, source, lesson, forming,
-    prediction: recorded ?? { ...predictGhostCandle(candles, lesson), engine: 'quant' },
+    symbol, tf, source, lesson, forming,
+    prediction: recorded ?? { ...predictGhostCandle(candles, lesson, tf === '1h' ? 3600000 : 900000), engine: 'quant' },
     candles: candles.map((k, i) => ({ ...k, e9: e9[ks.length - 50 + i], e21: e21[ks.length - 50 + i] })),
-    graded: records.filter((r) => r.symbol === symbol && r.actual).slice(-5),
+    graded: records.filter((r) => r.symbol === symbol && (r.tf ?? '15m') === tf && r.actual).slice(-5),
   };
-  ghostCache.set(symbol, { at: Date.now(), data });
+  ghostCache.set(symbol + tf, { at: Date.now(), data });
   return data;
 }
 import {
@@ -294,7 +295,7 @@ export function startDashboard(_cfg, port = 8787) {
         if (req.method === 'OPTIONS') return send(res, 204, 'text/plain', '', cors);
         if (req.method !== 'GET') return json(res, 405, { ok: false, error: 'GET only' }, cors);
         try {
-          const data = await ghostData(String(url.searchParams.get('symbol') ?? 'ZECUSDT').toUpperCase());
+          const data = await ghostData(String(url.searchParams.get('symbol') ?? 'ZECUSDT').toUpperCase(), url.searchParams.get('tf') ?? url.searchParams.get('timeframe') ?? '1h');
           res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store', ...cors });
           return res.end(JSON.stringify(data));
         } catch (e) { return json(res, 503, { ok: false, error: e.message }, cors); }
@@ -316,13 +317,13 @@ export function startDashboard(_cfg, port = 8787) {
         if (ghostApiHits.size > 5000) ghostApiHits.clear();
         try {
           const symbol = String(url.searchParams.get('symbol') ?? 'ZECUSDT').toUpperCase();
-          const d = await ghostData(symbol);
+          const d = await ghostData(symbol, url.searchParams.get('timeframe') ?? '1h');
           const g = d.prediction.predicted_candle;
           const det = detectPattern(d.candles.slice(-42));
           const fmt = (v) => v >= 1 ? v.toFixed(2) : v.toFixed(5);
           const payload = {
             symbol: symbol.replace('USDT', ' / USDT'),
-            timeframe: String(url.searchParams.get('timeframe') ?? '1h'),
+            timeframe: d.tf,
             bias: d.prediction.bias.toUpperCase(),
             confidence: d.prediction.confidence,
             ohlc: { open: fmt(g.open), high: fmt(g.high), low: fmt(g.low), close: fmt(g.close) },
@@ -375,7 +376,7 @@ export function startDashboard(_cfg, port = 8787) {
         if (url.pathname === '/api/settings') return json(res, 200, currentSettings());
         if (url.pathname === '/api/keys') return json(res, 200, keyStatus());
         if (url.pathname === '/api/chart') return json(res, 200, await chartData(cfg, String(url.searchParams.get('symbol') ?? cfg.symbol).toUpperCase()));
-        if (url.pathname === '/api/ghost') return json(res, 200, await ghostData(String(url.searchParams.get('symbol') ?? 'ZECUSDT').toUpperCase()));
+        if (url.pathname === '/api/ghost') return json(res, 200, await ghostData(String(url.searchParams.get('symbol') ?? 'ZECUSDT').toUpperCase(), url.searchParams.get('tf') ?? url.searchParams.get('timeframe') ?? '1h'));
         return send(res, 404, 'text/plain', 'not found');
       }
 

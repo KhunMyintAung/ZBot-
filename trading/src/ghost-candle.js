@@ -38,7 +38,7 @@ function features(candles) {
   return { last, atr14, ema9, ema21, ema21Prev, rsi14, hi20, lo20, volRatio, hh, hl, lh, ll, mom4, mom12, body, upperWick, lowerWick };
 }
 
-export function predictGhostCandle(candles, lesson = {}) {
+export function predictGhostCandle(candles, lesson = {}, intervalMs = GHOST_INTERVAL_MS) {
   if (!Array.isArray(candles) || candles.length < 50) throw new Error('Ghost candle needs at least 50 closed 15m candles');
   const ks = candles.slice(-50);
   const f = features(ks);
@@ -74,7 +74,7 @@ export function predictGhostCandle(candles, lesson = {}) {
     `predicted move capped at a fraction of ATR ${round(f.atr14)}.`;
   return {
     predicted_candle: {
-      time: Math.floor((f.last.t + GHOST_INTERVAL_MS) / 1000),
+      time: Math.floor((f.last.t + intervalMs) / 1000),
       open: round(open), high: round(high), low: round(low), close: round(close),
     },
     bias, confidence, reason,
@@ -132,12 +132,13 @@ export function validateGhostPrediction(pred, candlesOrLast) {
   };
 }
 
-export function buildGhostPrompt(symbol, candles, lesson = {}) {
+export function buildGhostPrompt(symbol, candles, lesson = {}, intervalMs = GHOST_INTERVAL_MS) {
+  const tfLabel = intervalMs >= 3600000 ? '1-hour (1H)' : '15-minute (15m)';
   const ks = candles.slice(-50);
   const f = features(ks);
   const rows = ks.map((k) => [Math.floor(k.t / 1000), k.o, k.h, k.l, k.c, k.v]);
   return `You are an expert quantitative crypto & perpetual futures technical analyst.
-Your task is to analyze the provided 1-hour (1H) OHLCV candlestick history and predict the most probable NEXT 1-hour candlestick (Ghost Candle).
+Your task is to analyze the provided ${tfLabel} OHLCV candlestick history and predict the most probable NEXT ${tfLabel} candlestick (Ghost Candle).
 
 Strict Analysis Rules:
 1. Evaluate market structure: trend direction, higher highs/lows, consolidation ranges, and breakout or retest attempts.
@@ -173,7 +174,7 @@ Return ONLY a valid JSON object matching this exact schema. Do not include markd
 Analyze the following 1H candlestick data for ${symbol}.
 
 Current Last Candle Timestamp (Unix seconds): ${Math.floor(f.last.t / 1000)}
-Target Next Candle Timestamp (Unix seconds): ${Math.floor((f.last.t + GHOST_INTERVAL_MS) / 1000)}
+Target Next Candle Timestamp (Unix seconds): ${Math.floor((f.last.t + intervalMs) / 1000)}
 Current Close Price: ${f.last.c}
 
 Optional Indicators:

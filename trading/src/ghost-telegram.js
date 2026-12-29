@@ -35,10 +35,10 @@ export function gradeGhost(record, actual) {
 
 // Lesson per symbol from the last 40 graded predictions: scale the predicted
 // move toward how far price really moved, and shift confidence by hit rate.
-export function ghostLessons(records) {
+export function ghostLessons(records, tf = '15m') {
   const lessons = {};
   for (const symbol of GHOST_SYMBOLS) {
-    const graded = records.filter((r) => r.symbol === symbol && r.actual).slice(-40);
+    const graded = records.filter((r) => r.symbol === symbol && r.actual && (r.tf ?? '15m') === tf).slice(-40);
     if (!graded.length) { lessons[symbol] = { samples: 0, hits: 0, moveFactor: 1, confidenceAdj: 0 }; continue; }
     const hits = graded.filter((r) => r.hit).length;
     const ratios = graded
@@ -89,31 +89,47 @@ export async function postGhostTelegram(cfg, {
   try { history = JSON.parse(fs.readFileSync(historyFile, 'utf8')); } catch { /* first run */ }
   history.records ??= [];
 
-  const candlesBySymbol = {};
-  for (const symbol of GHOST_SYMBOLS) {
-    candlesBySymbol[symbol] = await ex.closedKlines(symbol, '1h', 60);
+  // Both timeframes: 15m every run, 1H on the hour. Telegram posts 1H only.
+  const dueTfs = new Date().getUTCMinutes() < 15 ? ['15m', '1h'] : ['15m'];
+  const candlesByTf = {};
+  for (const tf of ['15m', '1h']) {
+    candlesByTf[tf] = {};
+    for (const symbol of GHOST_SYMBOLS) candlesByTf[tf][symbol] = await ex.closedKlines(symbol, tf, 60);
   }
-  // Grade every ungraded prediction whose real candle has now closed.
+  const candlesBySymbol = candlesByTf['1h'];
   const gradedNow = [];
   history.records = history.records.map((r) => {
     if (r.actual) return r;
-    const actual = candlesBySymbol[r.symbol]?.find((k) => k.t === r.pred.predicted_candle.time * 1000);
+    const actual = candlesByTf[r.tf ?? '15m']?.[r.symbol]?.find((k) => k.t === r.pred.predicted_candle.time * 1000);
     if (!actual) return r;
     const graded = gradeGhost(r, actual);
     gradedNow.push(graded);
     return graded;
   });
-  const lessons = ghostLessons(history.records);
+  const lessons = ghostLessons(history.records, '1h');
   const preds = {};
-  for (const symbol of GHOST_SYMBOLS) {
-    preds[symbol] = await predictGhostAI(symbol, candlesBySymbol[symbol].slice(-50), lessons[symbol]);
+  for (const tf of dueTfs) {
+    const tfLessons = ghostLessons(history.records, tf);
+    const intervalMs = tf === '1h' ? 3600000 : 900000;
+    for (const symbol of GHOST_SYMBOLS) {
+      const pred = await predictGhostAI(symbol, candlesByTf[tf][symbol].slice(-50), tfLessons[symbol], fetch, intervalMs);
+      if (tf === '1h') preds[symbol] = pred;
+      else if (!history.records.some((r) => r.symbol === symbol && (r.tf ?? '15m') === tf && r.pred.predicted_candle.time === pred.predicted_candle.time))
+        history.records.push({ symbol, tf, pred, source, at: new Date().toISOString() });
+    }
+  }
+  if (!dueTfs.includes('1h')) {
+    history.records = history.records.slice(-800);
+    fs.mkdirSync(path.dirname(historyFile), { recursive: true, mode: 0o700 });
+    fs.writeFileSync(historyFile, JSON.stringify(history, null, 1), { mode: 0o600 });
+    return { skipped: true, reason: '15m-recorded', graded: gradedNow.length };
   }
   const candleTime = Object.values(preds)[0].predicted_candle.time;
   let prev = {};
   try { prev = JSON.parse(fs.readFileSync(stateFile, 'utf8')); } catch { /* first run */ }
   const saveHistory = () => {
     fs.mkdirSync(path.dirname(historyFile), { recursive: true, mode: 0o700 });
-    history.records = history.records.slice(-500);
+    history.records = history.records.slice(-800);
     fs.writeFileSync(historyFile, JSON.stringify(history, null, 1), { mode: 0o600 });
   };
   if (prev.candleTime === candleTime) { saveHistory(); return { skipped: true, candleTime, graded: gradedNow.length }; }
@@ -123,7 +139,7 @@ export async function postGhostTelegram(cfg, {
   const minConf = Number(process.env.GHOST_TELEGRAM_MIN_CONF ?? 70);
   if (!Object.values(preds).some((p) => p.confidence >= minConf)) {
     for (const symbol of GHOST_SYMBOLS) {
-      history.records.push({ symbol, pred: preds[symbol], source, at: new Date().toISOString() });
+      history.records.push({ symbol, tf: '1h', pred: preds[symbol], source, at: new Date().toISOString() });
     }
     saveHistory();
     fs.mkdirSync(path.dirname(stateFile), { recursive: true, mode: 0o700 });
@@ -155,7 +171,7 @@ export async function postGhostTelegram(cfg, {
     if (!body?.ok) throw new Error(`Telegram ghost post failed: ${body?.description ?? res.status} (photo: ${e.message})`);
   }
   for (const symbol of GHOST_SYMBOLS) {
-    history.records.push({ symbol, pred: preds[symbol], source, at: new Date().toISOString() });
+    history.records.push({ symbol, tf: '1h', pred: preds[symbol], source, at: new Date().toISOString() });
   }
   saveHistory();
   fs.mkdirSync(path.dirname(stateFile), { recursive: true, mode: 0o700 });

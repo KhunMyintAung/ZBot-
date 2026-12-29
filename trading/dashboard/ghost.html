@@ -239,7 +239,7 @@
   <header>
     <div class="brand"><span class="brand-dot"></span>AI CANDLE FORECAST</div>
     <div class="actions">
-      <div class="tabs" id="tabs"></div>
+      <div class="tabs" id="tabs"></div><div class="tabs" id="tfTabs"><button data-tf="15m">15m</button><button data-tf="1h" aria-pressed="true">1H</button></div>
       <button class="btn-primary" id="predict">Predict Next 1H</button>
       <button id="install">Install</button>
     </div>
@@ -310,6 +310,7 @@
 <script>
 const SYMS = ['ZECUSDT', 'WLDUSDT'];
 let symbol = 'ZECUSDT';
+let tf = '1h';
 let chart, mainSeries, ghostSeries, volumeSeries, emaSeries, priceLines = [], ws, data = null;
 let lastTick = 0;
 
@@ -325,6 +326,14 @@ tabs.querySelectorAll('button').forEach(b => b.onclick = () => {
   start();
 });
 
+document.getElementById('tfTabs').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b || tf === b.dataset.tf) return;
+  tf = b.dataset.tf;
+  document.querySelectorAll('#tfTabs button').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.tf === tf)));
+  document.querySelector('.tf').textContent = tf === '1h' ? '1H' : '15m';
+  document.getElementById('predict').textContent = 'Predict Next ' + (tf === '1h' ? '1H' : '15m');
+  start();
+});
 function makeChart() {
   const el = document.getElementById('chart');
   el.innerHTML = '';
@@ -366,7 +375,7 @@ async function loadData() {
   const btn = document.getElementById('predict');
   btn.disabled = true;
   try {
-    const d = await (await fetch('/api/ghost-public?symbol=' + symbol)).json();
+    const d = await (await fetch('/api/ghost-public?symbol=' + symbol + '&tf=' + tf)).json();
     if (d.ok === false) throw new Error(d.error);
     data = d;
 
@@ -383,7 +392,7 @@ async function loadData() {
     // Ghost candle ကို နောက်ဆုံး Real candle ရဲ့ ကပ်ရက် +15m နေရာမှာ အတိအကျပြမယ်
     const g = d.prediction.predicted_candle;
     const lastRealTime = bars.length ? bars[bars.length - 1].time : g.time;
-    const ghostTime = Math.max(g.time, lastRealTime + 3600);
+    const ghostTime = Math.max(g.time, lastRealTime + (tf === '1h' ? 3600 : 900));
     ghostSeries.setData([{ time: ghostTime, open: g.open, high: g.high, low: g.low, close: g.close }]);
 
     // EMA21 gold line + Resistance/Support dashed lines + pattern label (owner screenshot style)
@@ -506,7 +515,7 @@ function renderHead(price, det) {
 function connectWs() {
   if (ws) { try { ws.close(); } catch {} }
   const wsEl = document.getElementById('wsState');
-  ws = new WebSocket(`wss://fstream.binance.com/ws/${symbol.toLowerCase()}@kline_1h`);
+  ws = new WebSocket(`wss://fstream.binance.com/ws/${symbol.toLowerCase()}@kline_${tf}`);
   ws.onopen = () => {
     wsEl.textContent = '● LIVE';
     wsEl.classList.remove('offline');
@@ -560,7 +569,7 @@ document.getElementById('predict').onclick = () => start();
 
 setInterval(() => {
   if (!data) return;
-  const end = data.prediction.predicted_candle.time * 1000 + 60 * 60 * 1000;
+  const end = data.prediction.predicted_candle.time * 1000 + (tf === '1h' ? 3600000 : 900000);
   const left = Math.max(0, Math.floor((end - Date.now()) / 1000));
   const mm = String(Math.floor(left / 60)).padStart(2, '0');
   const ss = String(left % 60).padStart(2, '0');
@@ -568,7 +577,7 @@ setInterval(() => {
   if (el) el.textContent = mm + ':' + ss;
 
   if (Date.now() - lastTick > 10000 && document.visibilityState === 'visible') {
-    fetch('/api/ghost-public?symbol=' + symbol).then(r => r.json()).then(d => {
+    fetch('/api/ghost-public?symbol=' + symbol + '&tf=' + tf).then(r => r.json()).then(d => {
       if (d.forming && mainSeries) {
         mainSeries.update(toBar(d.forming));
         document.getElementById('livePrice').textContent = pf(d.forming.c);
