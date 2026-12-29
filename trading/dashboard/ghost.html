@@ -587,7 +587,7 @@ setInterval(() => {
 }, 1000);
 
 start();
-setInterval(() => { if (document.visibilityState === 'visible') loadData().catch(() => {}); }, 30000);
+setInterval(() => { if (document.visibilityState === 'visible') loadData().catch(() => {}); }, 15000);
 
 let deferred;
 addEventListener('beforeinstallprompt', (e) => {
