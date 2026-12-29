@@ -155,16 +155,18 @@ const STRATS = {
     return null;
   },
 
-  // Bot 4H Breakout (paper only): closed 4H close beyond prior-20 Donchian
-  // channel (signal candle excluded by donchian()), enter next candle open,
-  // SL 2xATR(14) at signal close, no fixed TP: 10-candle channel exit.
-  breakout4h(x, i) {
-    const { dc, dc10, c, atr } = x;
-    if (!ok(dc.upper[i], dc.lower[i], dc10.upper[i], dc10.lower[i], atr[i]) || !(atr[i] > 0)) return null;
-    const base = { stopDist: 2 * atr[i], tpDist: 100 * atr[i], exitChannel: 10, atr: atr[i] };
-    if (c[i] > dc.upper[i]) return { side: 'long', ...base, exitTrigger: dc10.lower[i], reason: '4H close above prior-20 high (Donchian breakout)' };
-    if (c[i] < dc.lower[i]) return { side: 'short', ...base, exitTrigger: dc10.upper[i], reason: '4H close below prior-20 low (Donchian breakdown)' };
-    return null;
+  // Donchian breakout (paper only): closed candle beyond prior-20 channel
+  // (signal candle excluded by donchian()), SL 2xATR(14), no fixed TP:
+  // 10-candle channel exit. breakout4h is the legacy 4H entry; breakout1h
+  // is the owner's 1H entry test, gated by ADX>=20 and the 4H analysis bias
+  // (cfg.analysisBias from the bot: 4H close vs EMA200, analysis only).
+  breakout4h(x, i) { return donchianBreakout(x, i, '4H'); },
+  breakout1h(x, i, cfg = {}) {
+    if (!(x.adx[i] >= 20)) return null;
+    const sig = donchianBreakout(x, i, '1H');
+    if (!sig) return null;
+    if (cfg.analysisBias && sig.side !== cfg.analysisBias) return null;
+    return { ...sig, reason: `${sig.reason}; ADX>=20; 4H analysis bias ${cfg.analysisBias ?? 'unverified'}` };
   },
 
   // F: trend signal first, chart pattern second.
@@ -229,7 +231,7 @@ export const STRATEGY_NAMES = Object.keys(STRATS);
 export function signalAt(name, x, i, cfg) {
   const fn = STRATS[name];
   if (!fn) throw new Error(`Unknown strategy "${name}". Use one of: ${STRATEGY_NAMES.join(', ')}`);
-  if (i < (name === 'breakout4h' ? 21 : WARMUP)) return null;
+  if (i < (name === 'breakout4h' ? 21 : WARMUP)) return null; // breakout1h needs ADX/EMA warmup
   let s = fn(x, i, cfg);
   if (!s) return null;
   if (!(s.stopDist > 0 && s.tpDist > 0)) return null;
@@ -258,7 +260,16 @@ export function signalAt(name, x, i, cfg) {
   return s;
 }
 
-// 10-candle channel exit for breakout4h: evaluated on closed bar i against
+function donchianBreakout(x, i, label) {
+  const { dc, dc10, c, atr } = x;
+  if (!ok(dc.upper[i], dc.lower[i], dc10.upper[i], dc10.lower[i], atr[i]) || !(atr[i] > 0)) return null;
+  const base = { stopDist: 2 * atr[i], tpDist: 100 * atr[i], exitChannel: 10, atr: atr[i] };
+  if (c[i] > dc.upper[i]) return { side: 'long', ...base, exitTrigger: dc10.lower[i], reason: `${label} close above prior-20 high (Donchian breakout)` };
+  if (c[i] < dc.lower[i]) return { side: 'short', ...base, exitTrigger: dc10.upper[i], reason: `${label} close below prior-20 low (Donchian breakdown)` };
+  return null;
+}
+
+// 10-candle channel exit for Donchian breakout: evaluated on closed bar i against
 // the prior 10 candles (bar i excluded); caller exits at next candle open.
 export function channelExitAt(x, i, side) {
   const dc = x.dc10;

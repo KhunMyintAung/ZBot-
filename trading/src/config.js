@@ -60,6 +60,8 @@ export function loadConfig(flags = {}) {
       .toUpperCase().split(',').map((s) => s.trim()).filter(Boolean),
     maxOpen: Number(flags['max-open'] ?? num('MAX_OPEN_POSITIONS', 4)),
     interval: String(flags.interval ?? str('INTERVAL', '1h')),
+    // Higher timeframe kept for analysis/bias only; entries run on INTERVAL.
+    analysisInterval: String(flags['analysis-interval'] ?? str('ANALYSIS_INTERVAL', '4h')),
     strategy: String(flags.strategy ?? str('STRATEGY', 'regime')).toLowerCase(),
     // Owner reverse test: flip future signal sides (Long->Short, Short->Long).
     // Paper only; existing open positions are never flipped.
@@ -114,6 +116,10 @@ export function loadConfig(flags = {}) {
     forexStrategy: String(flags['forex-strategy'] ?? str('FOREX_STRATEGY', 'combo')),
     forexSymbols: String(flags['forex-symbols'] ?? str('FOREX_SYMBOLS', 'EURUSD,GBPUSD,USDJPY,AUDUSD,XAUUSD'))
       .toUpperCase().split(',').map((x) => x.trim()).filter(Boolean),
+    // Subset allowed to open new Forex paper entries; the rest are analysis
+    // only (existing positions are still managed). Empty = all forexSymbols.
+    forexEntrySymbols: String(flags['forex-entry-symbols'] ?? str('FOREX_ENTRY_SYMBOLS', ''))
+      .toUpperCase().split(',').map((x) => x.trim()).filter(Boolean),
     feePct: num('FEE_PCT', market === 'spot' ? 0.1 : 0.05),
     slippagePct: num('SLIPPAGE_PCT', 0.02),
     spreadPct: num('SPREAD_PCT', 0.01), // modeled half-spread cost in backtest/paper sizing
@@ -140,6 +146,7 @@ function validate(c) {
   if (!['paper', 'testnet', 'live'].includes(c.mode)) errs.push('MODE must be paper, testnet or live');
   if (!['spot', 'futures'].includes(c.market)) errs.push('MARKET must be spot or futures');
   if (!VALID_INTERVALS.has(c.interval)) errs.push(`INTERVAL must be one of: ${[...VALID_INTERVALS].join(', ')}`);
+  if (c.analysisInterval !== '4h') errs.push('ANALYSIS_INTERVAL must be 4h (analysis/bias only; entries use INTERVAL)');
   if (!STRATEGY_NAMES.includes(c.strategy)) errs.push(`STRATEGY must be one of: ${STRATEGY_NAMES.join(', ')}`);
   if (!(c.riskPct > 0 && c.riskPct <= 1)) errs.push('RISK_PCT must be > 0 and <= 1 (Skill v1.1 per-setup max; default 0.5)');
   if (!(c.dailyLossPct > 0 && c.dailyLossPct <= 2)) errs.push('DAILY_LOSS_PCT must be > 0 and <= 2 (Skill v1.1 UTC daily halt; set existing 3 to 2 before restart)');
@@ -158,15 +165,20 @@ function validate(c) {
   if (c.forexPaperEnabled && c.mode !== 'paper') errs.push('FOREX_PAPER_ENABLED is only valid with MODE=paper');
   if (!(Number.isFinite(c.forexPaperBalance) && c.forexPaperBalance > 0)) errs.push('FOREX_PAPER_BALANCE must be a positive number');
   if (!['5m', '15m', '1h'].includes(c.forexInterval)) errs.push('FOREX_INTERVAL must be 5m, 15m or 1h');
-  if (!STRATEGY_NAMES.includes(c.forexStrategy) || c.forexStrategy === 'breakout4h') errs.push('FOREX_STRATEGY must be a non-breakout4h strategy (default combo); breakout4h is crypto 4H paper only');
+  if (!STRATEGY_NAMES.includes(c.forexStrategy) || ['breakout4h', 'breakout1h'].includes(c.forexStrategy)) errs.push('FOREX_STRATEGY must be a non-Donchian-breakout strategy; breakout1h/breakout4h are crypto paper only');
   const forexSupported = new Set(['EURUSD', 'GBPUSD', 'USDJPY', 'AUDUSD', 'XAUUSD']);
   if (!c.forexSymbols.length || c.forexSymbols.some((x) => !forexSupported.has(x))) errs.push('FOREX_SYMBOLS must be a comma list of EURUSD, GBPUSD, USDJPY, AUDUSD, XAUUSD');
   if (new Set(c.forexSymbols).size !== c.forexSymbols.length) errs.push('FOREX_SYMBOLS contains duplicates');
+  if (c.forexEntrySymbols.some((x) => !c.forexSymbols.includes(x))) errs.push('FOREX_ENTRY_SYMBOLS must be a subset of FOREX_SYMBOLS');
+  if (new Set(c.forexEntrySymbols).size !== c.forexEntrySymbols.length) errs.push('FOREX_ENTRY_SYMBOLS contains duplicates');
   if (!(Number.isFinite(c.feePct) && c.feePct >= 0 && Number.isFinite(c.slippagePct) && c.slippagePct >= 0 && Number.isFinite(c.spreadPct) && c.spreadPct >= 0)) errs.push('FEE_PCT, SLIPPAGE_PCT and SPREAD_PCT must be non-negative numbers');
   if ((c.reverseSignals || c.reverseForexSignals) && c.mode !== 'paper') errs.push('REVERSE_SIGNALS is paper-only (owner reverse test); MODE must be paper');
   if (c.strategy === 'breakout4h' && c.mode !== 'paper') errs.push('STRATEGY=breakout4h is paper-only (Bot 4H Breakout); MODE must be paper');
   if (c.strategy === 'breakout4h' && c.interval !== '4h') errs.push('STRATEGY=breakout4h requires INTERVAL=4h');
   if (c.strategy === 'breakout4h' && c.market !== 'futures') errs.push('STRATEGY=breakout4h requires MARKET=futures (USD-M perpetuals)');
+  if (c.strategy === 'breakout1h' && c.mode !== 'paper') errs.push('STRATEGY=breakout1h is paper-only (1H entry, 4H analysis); MODE must be paper');
+  if (c.strategy === 'breakout1h' && c.interval !== '1h') errs.push('STRATEGY=breakout1h requires INTERVAL=1h');
+  if (c.strategy === 'breakout1h' && c.market !== 'futures') errs.push('STRATEGY=breakout1h requires MARKET=futures (USD-M perpetuals)');
   if (!(Number.isFinite(c.minRR) && c.minRR > 0 && Number.isFinite(c.minRRMeanrev) && c.minRRMeanrev > 0)) errs.push('MIN_RR values must be positive numbers');
   if (!['trail', 'fixed'].includes(c.trend.exit)) errs.push('TREND_EXIT must be trail or fixed');
   if (!(Number.isFinite(c.trend.trailAtr) && c.trend.trailAtr > 0 && Number.isFinite(c.trend.slAtr) && c.trend.slAtr > 0 && Number.isFinite(c.trend.tpAtr) && c.trend.tpAtr > 0)) errs.push('Trend ATR multipliers must be positive finite numbers');

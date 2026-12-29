@@ -291,19 +291,22 @@ Risk 1% ဆိုရင် အမြတ် ၂ ဆ ဖြစ်ပေမယ့�
 
 ## Forex/Gold Paper Trading
 
-`MODE=paper` နဲ့ `FOREX_PAPER_ENABLED=true` ထားရင် Crypto paper bot နဲ့အတူ Forex/Gold paper account သီးသန့် run ပါမယ်။ Default symbols က `EURUSD,GBPUSD,USDJPY,AUDUSD,XAUUSD`၊ timeframe က `FOREX_INTERVAL=5m`၊ equity က `FOREX_PAPER_BALANCE=1000` USD ပါ။ Data က Yahoo Finance public chart data ဖြစ်ပြီး Gold (`XAUUSD`) က GC futures proxy ကို သုံးပါတယ်။ Spread ကို simulate လုပ်ထားပြီး state က `state/forex-paper-portfolio.json`၊ journal က `state/forex-journal.csv` မှာ သိမ်းပါတယ်။ တစ်ခါတည်း tick စမ်းချင်ရင် `node src/index.js forex` run ပါ။ Live Forex order မတင်ပါ။
+`MODE=paper` နဲ့ `FOREX_PAPER_ENABLED=true` ထားရင် Crypto paper bot နဲ့အတူ Forex/Gold paper account သီးသန့် run ပါမယ်။ Default symbols က `EURUSD,GBPUSD,USDJPY,AUDUSD,XAUUSD`၊ timeframe က `FOREX_INTERVAL=1h` (owner test 2026-12-29; `FOREX_ENTRY_SYMBOLS=XAUUSD` ဆိုရင် ကျန် pair တွေ analysis-only, ရှိပြီး position ကို ဆက် manage လုပ်ပါတယ်)၊ equity က `FOREX_PAPER_BALANCE=1000` USD ပါ။ Data က Yahoo Finance public chart data ဖြစ်ပြီး Gold (`XAUUSD`) က GC futures proxy ကို သုံးပါတယ်။ Spread ကို simulate လုပ်ထားပြီး state က `state/forex-paper-portfolio.json`၊ journal က `state/forex-journal.csv` မှာ သိမ်းပါတယ်။ တစ်ခါတည်း tick စမ်းချင်ရင် `node src/index.js forex` run ပါ။ Live Forex order မတင်ပါ။
 
 
-## Bot 4H Breakout (`breakout4h`, paper only)
+## Bot 1H Entry + 4H Analysis (`breakout1h`, paper only)
 
-BTCUSDT/ETHUSDT/SOLUSDT/BNBUSDT USDⓈ-M perpetuals, 4H candles only, `MODE=paper` only
-(the bot refuses testnet/live with this strategy; runtime is not switched automatically).
+Owner test from 2026-12-29: entries run on **1H** candles only; **4H is analysis/bias only**
+(no 4H entries). BTCUSDT/ETHUSDT/SOLUSDT/BNBUSDT USDⓈ-M perpetuals, `MODE=paper` only
+(the bot refuses testnet/live with this strategy). Legacy `breakout4h` remains for backtests.
 
-- Long: closed 4H close > highest high of prior 20 candles (signal candle excluded) → enter next candle open. Short mirrored (prior-20 lowest low).
+- Long: closed 1H close > highest high of prior 20 candles (signal candle excluded),
+  1H ADX(14) >= 20, and 4H analysis bias long (last closed 4H close > 4H EMA200).
+  Short mirrored (prior-20 lowest low, 4H close < EMA200).
 - Stop-loss: 2×ATR(14) from entry, ATR at signal candle close. Never widened.
 - No fixed TP. **10-candle exit trigger** shown separately: Long trigger = lowest low of prior 10 candles, Short trigger = highest high of prior 10 (candle being checked excluded). Only when a candle close crosses the trigger (Long close < trigger, Short close > trigger) does it exit at the next candle open. Stop hit first = stop exit.
 - Risk: max 0.50%/trade, total open risk ≤ 2%, effective leverage ≤ 1x unless explicit `LEVERAGE` ceiling, UTC daily loss 2% halt.
-- Backtest: `node src/index.js backtest --strategy breakout4h --market futures --symbols BTCUSDT,ETHUSDT,SOLUSDT,BNBUSDT --interval 4h --days 1460`
+- Backtest: `node src/index.js backtest --strategy breakout1h --market futures --symbols BTCUSDT,ETHUSDT,SOLUSDT,BNBUSDT --interval 1h --days 730`
   Fees, spread, slippage and funding are modeled (historical funding fetched from the public
   endpoint when available; otherwise labelled UNVERIFIED, never fabricated). Final 6 months are
   reported as an untouched holdout and judged by holdout net P&L / profit factor / max drawdown.

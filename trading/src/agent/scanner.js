@@ -1,4 +1,4 @@
-// Opportunity scanner: after each closed 4h candle, run the bot's own strategy on the most traded
+// Opportunity scanner: after each closed entry candle (1h), run the bot's own strategy on the most traded
 // Binance Futures coins that the bot does NOT trade, and tell the owner when one gives a signal.
 // ALERTS ONLY (owner's choice): the backtest showed that trading more coins automatically made results
 // worse (4 coins +300% / 12 coins +167% / 20 coins +87%), so nothing here opens a position.
@@ -58,7 +58,14 @@ export async function scanOpportunities(cfg, { force = false } = {}) {
       if (ks.length < 260) continue; // too new to judge
       const x = prepare(ks);
       const i = ks.length - 1;
-      const sig = signalAt(cfg.strategy, x, i, { ...cfg, symbol: s });
+      let analysisBias = null;
+      if (cfg.strategy === 'breakout1h') {
+        const aKs = await ex.closedKlines(s, cfg.analysisInterval ?? '4h', 400);
+        const ax = prepare(aKs);
+        const ai = aKs.length - 1;
+        analysisBias = aKs[ai].c > ax.ema200[ai] ? 'long' : aKs[ai].c < ax.ema200[ai] ? 'short' : null;
+      }
+      const sig = signalAt(cfg.strategy, x, i, { ...cfg, symbol: s, analysisBias });
       if (!sig) continue;
       if (cfg.faFilter && sentimentBlock(sig.side, fng)) continue;
       // same coin + same direction again within 24h = the same idea, don't repeat it

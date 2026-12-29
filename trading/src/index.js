@@ -107,8 +107,8 @@ function printReport(cfg, series, res) {
     console.table(per);
   }
   console.log(`Max drawdown: ${f2(r.all.maxDDPct)}%   Final equity: ${f2(res.finalEquity)} USDT`);
-  // breakout4h is judged on the untouched holdout, no parameter tuning.
-  const pass = cfg.strategy === 'breakout4h'
+  // Donchian breakout is judged on the untouched holdout, no parameter tuning.
+  const pass = ['breakout4h', 'breakout1h'].includes(cfg.strategy)
     ? hold.trades >= 20 && hold.netPnl > 0 && hold.profitFactor > 1.3
     : r.all.trades >= 100 && r.all.profitFactor > 1.3 && r.all.maxDDPct < 20 && r.oos.profitFactor > 1.1;
   console.log(`Holdout verdict inputs: net ${f2(hold.netPnl)} USDT, PF ${f2(hold.profitFactor)}, trades ${hold.trades} (final 6 months).`);

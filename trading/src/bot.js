@@ -636,7 +636,16 @@ export async function tick(cfg, ex, rules, state, save) {
       + (state.positions[s] ? ' (in position)' : ''));
 
     const i = candles.length - 1;
-    const sig = state.positions[s] ? null : signalAt(cfg.strategy, x, i, c);
+    // 4H is analysis/bias only for the 1H entry test: no 4H entries.
+    let analysisBias = null;
+    if (cfg.strategy === 'breakout1h') {
+      const aCandles = await ex.closedKlines(s, cfg.analysisInterval ?? '4h', 400);
+      const ax = prepare(aCandles);
+      const ai = aCandles.length - 1;
+      analysisBias = aCandles[ai].c > ax.ema200[ai] ? 'long' : aCandles[ai].c < ax.ema200[ai] ? 'short' : null;
+      log(`${s} analysis ${cfg.analysisInterval ?? '4h'} (analysis only): close=${aCandles[ai].c} EMA200=${ax.ema200[ai].toFixed(4)} bias=${analysisBias ?? 'none'}`);
+    }
+    const sig = state.positions[s] ? null : signalAt(cfg.strategy, x, i, { ...c, analysisBias });
     const fmt = fmtNum;
     const trend = last.c > x.ema200[i] ? 'above EMA200' : last.c < x.ema200[i] ? 'below EMA200' : 'at EMA200';
     const emaCross = x.ema20[i] > x.ema50[i] ? 'EMA20>EMA50' : x.ema20[i] < x.ema50[i] ? 'EMA20<EMA50' : 'EMA20=EMA50';
@@ -1100,7 +1109,7 @@ export async function openPosition(cfg, ex, rules, state, save, price, equity, s
     log(`${s} signal ${sig.side} skipped: existing open risk cannot be verified (fail closed)`);
     return { opened: false, reason: 'existing open risk unverifiable' };
   }
-  const riskPct = cfg.strategy === 'breakout4h' ? Math.min(cfg.riskPct, 0.5) : cfg.riskPct;
+  const riskPct = ['breakout4h', 'breakout1h'].includes(cfg.strategy) ? Math.min(cfg.riskPct, 0.5) : cfg.riskPct;
   const budget = candidateRiskBudget({ equity, riskPct, openRisk, day: state.day, dailyLossPct: cfg.dailyLossPct });
   if (!(budget > 0)) {
     log(`${s} signal ${sig.side} skipped: risk budget exhausted (total open/daily cap)`);
