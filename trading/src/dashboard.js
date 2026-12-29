@@ -22,25 +22,31 @@ const ghostCache = new Map();
 async function ghostData(symbol) {
   if (!GHOST_SYMBOLS.includes(symbol)) throw new Error(`${symbol} is not a Ghost Candle symbol`);
   const hit = ghostCache.get(symbol);
-  if (hit && Date.now() - hit.at < 30000) return hit.data;
+  if (hit && Date.now() - hit.at < 5000) return hit.data;
   let source = (process.env.GHOST_DATA_SOURCE ?? 'live').toLowerCase() === 'testnet' ? 'testnet' : 'live';
-  let ks;
+  let raw;
   try {
-    ks = await new Binance({ ...cfg, market: 'futures', mode: 'paper', paperDataSource: source }).closedKlines(symbol, '15m', 60);
+    raw = await new Binance({ ...cfg, market: 'futures', mode: 'paper', paperDataSource: source }).klines(symbol, '15m', { limit: 61 });
   } catch (e) {
     if (source !== 'live') throw e;
     source = 'testnet';
-    ks = await new Binance({ ...cfg, market: 'futures', mode: 'paper', paperDataSource: source }).closedKlines(symbol, '15m', 60);
+    raw = await new Binance({ ...cfg, market: 'futures', mode: 'paper', paperDataSource: source }).klines(symbol, '15m', { limit: 61 });
   }
+  const forming = raw.at(-1)?.closeT >= Date.now() ? raw.at(-1) : null;
+  const ks = raw.filter((k) => k.closeT < Date.now());
   let records = [];
   try { records = JSON.parse(fs.readFileSync(path.join(STATE_DIR, 'ghost-history.json'), 'utf8')).records ?? []; } catch { /* none yet */ }
   const lesson = ghostLessons(records)[symbol];
   const candles = ks.slice(-50);
   const closes = ks.map((k) => k.c);
   const e9 = ema(closes, 9), e21 = ema(closes, 21);
+  // Prefer the recorded AI prediction for the candle now forming.
+  const recorded = forming
+    ? records.filter((r) => r.symbol === symbol && r.pred.predicted_candle.time === Math.floor(forming.t / 1000)).at(-1)?.pred
+    : null;
   const data = {
-    symbol, source, lesson,
-    prediction: predictGhostCandle(candles, lesson),
+    symbol, source, lesson, forming,
+    prediction: recorded ?? { ...predictGhostCandle(candles, lesson), engine: 'quant' },
     candles: candles.map((k, i) => ({ ...k, e9: e9[ks.length - 50 + i], e21: e21[ks.length - 50 + i] })),
     graded: records.filter((r) => r.symbol === symbol && r.actual).slice(-5),
   };
@@ -282,9 +288,15 @@ export function startDashboard(_cfg, port = 8787) {
       if (req.method === 'GET' && /^\/ghost-icon-(192|512)\.png$/.test(url.pathname)) {
         return send(res, 200, 'image/png', fs.readFileSync(path.join(ROOT, 'dashboard', url.pathname.slice(1))), { 'cache-control': 'public, max-age=86400' });
       }
-      if (req.method === 'GET' && url.pathname === '/api/ghost-public') {
-        try { return json(res, 200, await ghostData(String(url.searchParams.get('symbol') ?? 'ZECUSDT').toUpperCase())); }
-        catch (e) { return json(res, 503, { ok: false, error: e.message }); }
+      if (url.pathname === '/api/ghost-public') {
+        const cors = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET, OPTIONS' };
+        if (req.method === 'OPTIONS') return send(res, 204, 'text/plain', '', cors);
+        if (req.method !== 'GET') return json(res, 405, { ok: false, error: 'GET only' }, cors);
+        try {
+          const data = await ghostData(String(url.searchParams.get('symbol') ?? 'ZECUSDT').toUpperCase());
+          res.writeHead(200, { 'content-type': 'application/json', ...cors });
+          return res.end(JSON.stringify(data));
+        } catch (e) { return json(res, 503, { ok: false, error: e.message }, cors); }
       }
 
       // ---- login ----

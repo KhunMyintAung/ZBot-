@@ -9,7 +9,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Binance } from './binance.js';
-import { predictGhostCandle, GHOST_SYMBOLS } from './ghost-candle.js';
+import { GHOST_SYMBOLS } from './ghost-candle.js';
+import { predictGhostAI } from './ghost-ai.js';
 import { loadConfig, STATE_DIR } from './config.js';
 import { mmtTime, priceStr } from './plain.js';
 import { ghostChartPng } from './ghost-chart.js';
@@ -103,7 +104,7 @@ export async function postGhostTelegram(cfg, {
   const lessons = ghostLessons(history.records);
   const preds = {};
   for (const symbol of GHOST_SYMBOLS) {
-    preds[symbol] = predictGhostCandle(candlesBySymbol[symbol].slice(-50), lessons[symbol]);
+    preds[symbol] = await predictGhostAI(symbol, candlesBySymbol[symbol].slice(-50), lessons[symbol]);
   }
   const candleTime = Object.values(preds)[0].predicted_candle.time;
   let prev = {};
