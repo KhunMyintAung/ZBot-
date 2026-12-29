@@ -4,115 +4,389 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0b0e11">
-<title>👻 Ghost Candle — ZEC · WLD</title>
+<title>Ghost Candle — ZEC · WLD</title>
 <link rel="manifest" href="/ghost-manifest.webmanifest">
 <link rel="icon" href="/ghost-icon-192.png">
 <link rel="apple-touch-icon" href="/ghost-icon-192.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <style>
-  *{box-sizing:border-box} body{margin:0;background:#0b0e11;color:#eaecef;font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
-  header{display:flex;align-items:center;gap:10px;padding:14px 16px 8px;flex-wrap:wrap}
-  h1{font-size:20px;margin:0} .live{color:#0ecb81;font-weight:700;font-size:13px}
-  .tabs{display:flex;gap:8px;margin-left:auto}
-  .tabs button{background:#1e2329;color:#eaecef;border:1px solid #2b3139;border-radius:10px;padding:9px 16px;font-weight:700;font-size:15px}
-  .tabs button[aria-pressed="true"]{background:#f0b90b;color:#0b0e11;border-color:#f0b90b}
-  #install{background:#f0b90b;color:#0b0e11;border:0;border-radius:10px;padding:9px 14px;font-weight:700;display:none}
-  .card{background:#181a20;border-radius:16px;margin:12px;padding:14px}
-  .head{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:8px}
-  .sym{font-size:26px;font-weight:800} .price{font-size:22px;font-weight:800}
-  .bias{font-weight:700} .ghostc{margin-left:auto;color:#f0b90b;font-weight:700}
-  #chart{width:100%;height:52vh;min-height:340px}
-  .meta{color:#848e9c;font-size:13px;margin-top:8px}
-  footer{color:#848e9c;font-size:12px;text-align:center;padding:4px 16px 22px}
-  .insights{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin:0 12px}
-  .insight{background:#11161d;border:1px solid #1e2a33;border-radius:14px;padding:14px}
-  .insight h3{margin:0 0 8px;font-size:12px;letter-spacing:.08em;color:#848e9c;font-weight:600}
-  .bigbias{font-size:28px;font-weight:800}
-  .bar{height:8px;background:#1e2329;border-radius:99px;overflow:hidden;margin-top:10px}
-  .bar i{display:block;height:100%;background:linear-gradient(90deg,#38bdf8,#0ecb81);border-radius:99px;transition:width .6s}
-  .ohlc{font-size:17px;font-weight:700;line-height:1.7}
-  .reason{color:#b7bdc6;font-size:14px;line-height:1.55}
-  .chg{font-weight:700}
+  :root {
+    --bg: #070a0f;
+    --surface: #0f141c;
+    --surface-2: #161d27;
+    --border: #232d3b;
+    --text: #eaecef;
+    --muted: #848e9c;
+    --green: #0ecb81;
+    --red: #f6465d;
+    --gold: #f0b90b;
+    --sky: #38bdf8;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 1200px; margin: 0 auto; padding: 12px 14px 28px; }
+
+  /* Top Bar */
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 4px 14px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    color: var(--muted);
+  }
+  .brand-dot {
+    width: 8px; height: 8px; border-radius: 99px;
+    background: var(--sky);
+    box-shadow: 0 0 10px var(--sky);
+  }
+  .actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .tabs {
+    display: flex;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 3px;
+    gap: 3px;
+  }
+  .tabs button {
+    background: transparent;
+    color: var(--muted);
+    border: 0;
+    border-radius: 7px;
+    padding: 6px 14px;
+    font-weight: 700;
+    font-size: 13px;
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+  .tabs button[aria-pressed="true"] {
+    background: var(--gold);
+    color: #0b0e11;
+  }
+  .btn-primary {
+    background: linear-gradient(135deg, #38bdf8, #0ea5e9);
+    color: #071019;
+    border: 0;
+    border-radius: 10px;
+    padding: 8px 14px;
+    font-weight: 800;
+    font-size: 13px;
+    cursor: pointer;
+    transition: opacity 0.15s;
+  }
+  .btn-primary:hover { opacity: 0.9; }
+  .btn-primary:disabled { opacity: 0.5; cursor: wait; }
+  #install {
+    background: var(--surface-2);
+    color: var(--gold);
+    border: 1px solid rgba(240, 185, 11, 0.35);
+    border-radius: 10px;
+    padding: 8px 12px;
+    font-weight: 700;
+    font-size: 13px;
+    cursor: pointer;
+    display: none;
+  }
+
+  /* Main Chart Card */
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 14px;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+  }
+  .head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding-bottom: 12px;
+    margin-bottom: 10px;
+    border-bottom: 1px solid var(--border);
+  }
+  .head-left { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .head-right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .sym { font-size: 20px; font-weight: 800; letter-spacing: -0.02em; }
+  .tf {
+    font-size: 11px; font-weight: 700; color: var(--muted);
+    background: var(--surface-2); border: 1px solid var(--border);
+    border-radius: 6px; padding: 3px 8px;
+  }
+  .live-badge {
+    display: inline-flex; align-items: center; gap: 5px;
+    font-size: 11px; font-weight: 700;
+    color: var(--green);
+    background: rgba(14, 203, 129, 0.1);
+    border: 1px solid rgba(14, 203, 129, 0.25);
+    border-radius: 99px;
+    padding: 3px 9px;
+  }
+  .live-badge.offline {
+    color: var(--red);
+    background: rgba(246, 70, 93, 0.1);
+    border-color: rgba(246, 70, 93, 0.25);
+  }
+  .price-row { display: flex; align-items: baseline; gap: 8px; margin-left: 4px; }
+  .price { font-size: 20px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .chg { font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+  .pill {
+    font-size: 12px; font-weight: 700;
+    padding: 4px 10px; border-radius: 8px;
+    background: var(--surface-2); border: 1px solid var(--border);
+    font-variant-numeric: tabular-nums;
+  }
+  .pill-ghost { color: var(--gold); border-color: rgba(240, 185, 11, 0.3); background: rgba(240, 185, 11, 0.08); }
+  .pill-time { color: var(--sky); border-color: rgba(56, 189, 248, 0.3); background: rgba(56, 189, 248, 0.08); }
+
+  #chart {
+    width: 100%;
+    height: 52vh;
+    min-height: 340px;
+    border-radius: 10px;
+    overflow: hidden;
+    border: 1px solid #1a222d;
+  }
+  .meta {
+    display: flex; align-items: center; justify-content: space-between;
+    flex-wrap: wrap; gap: 8px;
+    color: var(--muted); font-size: 12px; margin-top: 10px;
+  }
+
+  /* Insights Grid */
+  .insights {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 12px;
+    margin-top: 12px;
+  }
+  .insight {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 14px 16px;
+  }
+  .insight h3 {
+    margin: 0 0 8px;
+    font-size: 11px;
+    letter-spacing: 0.08em;
+    color: var(--muted);
+    font-weight: 700;
+    text-transform: uppercase;
+  }
+  .bigbias { font-size: 24px; font-weight: 800; letter-spacing: -0.02em; }
+  .bar {
+    height: 6px; background: var(--surface-2);
+    border-radius: 99px; overflow: hidden; margin-top: 10px;
+  }
+  .bar i {
+    display: block; height: 100%;
+    background: linear-gradient(90deg, var(--sky), var(--green));
+    border-radius: 99px; transition: width 0.5s ease;
+  }
+  .ohlc-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 6px 12px;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+  }
+  .ohlc-item {
+    display: flex; justify-content: space-between;
+    background: var(--surface-2);
+    padding: 5px 8px; border-radius: 6px;
+  }
+  .ohlc-item span { color: var(--muted); font-weight: 600; }
+  .ohlc-item b { color: var(--text); }
+  .reason { color: #b7bdc6; font-size: 13px; line-height: 1.55; margin: 0; }
+
+  footer {
+    color: var(--muted);
+    font-size: 11px;
+    text-align: center;
+    padding: 16px 8px 0;
+    line-height: 1.6;
+  }
 </style>
 <script src="https://unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
 </head>
 <body>
-<header>
-  <h1 style="font-size:13px;letter-spacing:.12em;color:#848e9c">AI CANDLE FORECAST</h1>
-  <div class="tabs" id="tabs"></div>
-  <button id="predict" style="background:#38bdf8;color:#0b0e11;border:0;border-radius:10px;padding:9px 14px;font-weight:800">🚀 Predict Next 15m (AI Agent)</button><button id="install">📲 Install</button>
-</header>
-<section class="card">
-  <div class="head">
-    <span class="sym" id="symName">ZEC / USDT</span><span style="background:#1e2329;border-radius:8px;padding:4px 10px">15m</span><span class="live" id="wsState">● LIVE</span>
-    <span class="price" id="livePrice">–</span><span class="chg" id="chg"></span>
-    <span class="bias" id="bias"></span>
-    <span class="ghostc" id="ghostClose"></span><span id="countdown" style="font-weight:800;color:#38bdf8"></span>
+<div class="wrap">
+  <header>
+    <div class="brand"><span class="brand-dot"></span>AI CANDLE FORECAST</div>
+    <div class="actions">
+      <div class="tabs" id="tabs"></div>
+      <button class="btn-primary" id="predict">Predict Next 15m</button>
+      <button id="install">Install</button>
+    </div>
+  </header>
+
+  <section class="card">
+    <div class="head">
+      <div class="head-left">
+        <span class="sym" id="symName">ZEC / USDT</span>
+        <span class="tf">15m</span>
+        <span class="live-badge" id="wsState">● LIVE</span>
+        <div class="price-row">
+          <span class="price" id="livePrice">–</span>
+          <span class="chg" id="chg"></span>
+        </div>
+      </div>
+      <div class="head-right">
+        <span class="pill" id="bias">–</span>
+        <span class="pill pill-ghost" id="ghostClose">Ghost –</span>
+        <span class="pill pill-time" id="countdown">--:--</span>
+      </div>
+    </div>
+
+    <div id="chart"></div>
+    <div class="meta" id="meta">Loading chart data…</div>
+  </section>
+
+  <div class="insights">
+    <div class="insight">
+      <h3>AI Next 15m Bias</h3>
+      <div class="bigbias" id="biasBig">–</div>
+      <div class="meta" id="confText" style="margin-top:4px">Waiting for prediction…</div>
+      <div class="bar"><i id="confBar" style="width:0%"></i></div>
+    </div>
+
+    <div class="insight">
+      <h3>Predicted Candle Target</h3>
+      <div class="ohlc-grid" id="predOhlc">
+        <div class="ohlc-item"><span>O</span><b>–</b></div>
+        <div class="ohlc-item"><span>H</span><b>–</b></div>
+        <div class="ohlc-item"><span>L</span><b>–</b></div>
+        <div class="ohlc-item"><span>C</span><b>–</b></div>
+      </div>
+      <div class="meta" id="predNet" style="margin-top:8px"></div>
+    </div>
+
+    <div class="insight">
+      <h3>Agent Reasoning</h3>
+      <p class="reason" id="reason">–</p>
+    </div>
+    <div class="insight">
+      <h3>📐 PATTERN</h3>
+      <div class="bigbias" id="pattern" style="font-size:20px">–</div>
+      <div class="meta" id="patternWhy"></div>
+    </div>
+    <div class="insight">
+      <h3>🧱 အဆင့်များ (LEVELS)</h3>
+      <div class="ohlc" id="levels">–</div>
+    </div>
   </div>
-  <div id="chart"></div>
-  <div class="meta" id="meta">Loading…</div>
-</section>
-<div class="insights">
-  <div class="insight"><h3>🚀 AI NEXT 15M BIAS</h3><div class="bigbias" id="biasBig">–</div><div class="meta" id="confText"></div><div class="bar"><i id="confBar" style="width:0%"></i></div></div>
-  <div class="insight"><h3>🎯 PREDICTED CANDLE TARGET</h3><div class="ohlc" id="predOhlc">–</div><div class="meta" id="predNet"></div></div>
-  <div class="insight"><h3>🤖 AGENT REASONING</h3><div class="reason" id="reason">–</div></div>
-  <div class="insight"><h3>📐 PATTERN</h3><div class="bigbias" id="pattern" style="font-size:22px">–</div><div class="meta" id="patternWhy"></div></div>
-  <div class="insight"><h3>🧱 အဆင့်များ (LEVELS)</h3><div class="ohlc" id="levels">–</div></div>
+
+  <footer>
+    အရောင်ဖျော့ (အဝါဘောင်) = AI ခန့်မှန်း Ghost candle · အရောင်ထင်း = Real candle (live)<br>
+    Analysis သက်သက်၊ trade signal မဟုတ်၊ အမြတ်အာမခံမဟုတ်
+  </footer>
 </div>
-<footer>အရောင်ဖျော့ = AI ခန့်မှန်း Ghost candle · အရောင်ထင်း = Real candle (live)<br>Analysis သက်သက်၊ trade signal မဟုတ်၊ အမြတ်အာမခံမဟုတ်</footer>
+
 <script>
 const SYMS = ['ZECUSDT', 'WLDUSDT'];
 let symbol = 'ZECUSDT';
 let chart, mainSeries, ghostSeries, volumeSeries, ws, data = null;
-const pf = (v) => v >= 1000 ? v.toLocaleString('en-US', {maximumFractionDigits:1}) : v >= 1 ? v.toFixed(3) : v.toFixed(5);
-const hm = (t) => new Date(t).toLocaleTimeString('en-GB', {hour:'2-digit', minute:'2-digit', timeZone:'Asia/Rangoon'});
+let lastTick = 0;
+
+const pf = (v) => v >= 1000 ? v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : v >= 1 ? v.toFixed(3) : v.toFixed(5);
+const hm = (t) => new Date(t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Rangoon' });
 const toBar = (k) => ({ time: Math.floor(k.t / 1000), open: k.o, high: k.h, low: k.l, close: k.c });
 
 const tabs = document.getElementById('tabs');
-tabs.innerHTML = SYMS.map(s => `<button data-sym="${s}">${s.replace('USDT','')}</button>`).join('');
-tabs.querySelectorAll('button').forEach(b => b.onclick = () => { symbol = b.dataset.sym; start(); });
+tabs.innerHTML = SYMS.map(s => `<button data-sym="${s}">${s.replace('USDT', '')}</button>`).join('');
+tabs.querySelectorAll('button').forEach(b => b.onclick = () => {
+  if (symbol === b.dataset.sym) return;
+  symbol = b.dataset.sym;
+  start();
+});
 
 function makeChart() {
   const el = document.getElementById('chart');
   el.innerHTML = '';
   chart = LightweightCharts.createChart(el, {
     layout: { background: { type: 'solid', color: '#0b0e11' }, textColor: '#848e9c', fontSize: 12 },
-    grid: { vertLines: { color: '#1e2329' }, horzLines: { color: '#1e2329' } },
+    grid: { vertLines: { color: '#161b22' }, horzLines: { color: '#161b22' } },
     crosshair: { mode: 1 },
-    rightPriceScale: { borderColor: '#2b3139' },
-    timeScale: { borderColor: '#2b3139', timeVisible: true, secondsVisible: false },
-    width: el.clientWidth, height: el.clientHeight,
+    rightPriceScale: { borderColor: '#232d3b', scaleMargins: { top: 0.1, bottom: 0.22 } },
+    timeScale: { borderColor: '#232d3b', timeVisible: true, secondsVisible: false },
+    width: el.clientWidth,
+    height: el.clientHeight,
   });
-  // Real candles: vivid. Ghost candle: pale AI prediction first.
+
   mainSeries = chart.addCandlestickSeries({
     upColor: '#0ecb81', downColor: '#f6465d', borderVisible: false,
     wickUpColor: '#0ecb81', wickDownColor: '#f6465d',
   });
-  volumeSeries = chart.addHistogramSeries({ priceFormat: { type: 'volume' }, priceScaleId: '' });
-  volumeSeries.priceScale().applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
-  ghostSeries = chart.addCandlestickSeries({
-    upColor: 'rgba(14,203,129,0.18)', downColor: 'rgba(246,70,93,0.18)',
-    borderUpColor: '#f0b90b', borderDownColor: '#f0b90b', borderVisible: true,
-    wickUpColor: 'rgba(240,185,11,0.55)', wickDownColor: 'rgba(240,185,11,0.55)',
+
+  // Volume Scale Bug ရှင်းထားပြီး (Price scale ပေါ် ဂဏန်းမပေါ်စေရန်)
+  volumeSeries = chart.addHistogramSeries({
+    priceFormat: { type: 'volume' },
+    priceScaleId: '',
+    lastValueVisible: false,
+    priceLineVisible: false,
   });
+  volumeSeries.priceScale().applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
+
+  ghostSeries = chart.addCandlestickSeries({
+    upColor: 'rgba(14,203,129,0.22)', downColor: 'rgba(246,70,93,0.22)',
+    borderUpColor: '#f0b90b', borderDownColor: '#f0b90b', borderVisible: true,
+    wickUpColor: '#f0b90b', wickDownColor: '#f0b90b',
+  });
+
   new ResizeObserver(() => chart.applyOptions({ width: el.clientWidth, height: el.clientHeight })).observe(el);
 }
 
 async function loadData() {
-  const d = await (await fetch('/api/ghost-public?symbol=' + symbol)).json();
-  if (d.ok === false) throw new Error(d.error);
-  data = d;
-  const bars = d.candles.map(toBar);
-  if (d.forming) bars.push(toBar(d.forming));
-  mainSeries.setData(bars);
-  volumeSeries.setData(bars.map((b, i) => ({ time: b.time, value: (i < d.candles.length ? d.candles[i] : d.forming)?.v ?? 0, color: b.close >= b.open ? 'rgba(14,203,129,0.45)' : 'rgba(246,70,93,0.45)' })));
-  const g = d.prediction.predicted_candle;
-  ghostSeries.setData([{ time: g.time + 900, open: g.open, high: g.high, low: g.low, close: g.close }]); // future zone, no overlap with real candle
-  chart.timeScale().applyOptions({ rightOffset: 7, barSpacing: 9 }); chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, bars.length - 52), to: bars.length + 7 });
-  renderHead(d.forming?.c);
-}
+  const btn = document.getElementById('predict');
+  btn.disabled = true;
+  try {
+    const d = await (await fetch('/api/ghost-public?symbol=' + symbol)).json();
+    if (d.ok === false) throw new Error(d.error);
+    data = d;
 
+    const bars = d.candles.map(toBar);
+    if (d.forming) bars.push(toBar(d.forming));
+    mainSeries.setData(bars);
+
+    volumeSeries.setData(bars.map((b, i) => ({
+      time: b.time,
+      value: (i < d.candles.length ? d.candles[i] : d.forming)?.v ?? 0,
+      color: b.close >= b.open ? 'rgba(14,203,129,0.35)' : 'rgba(246,70,93,0.35)'
+    })));
+
+    // Ghost candle ကို နောက်ဆုံး Real candle ရဲ့ ကပ်ရက် +15m နေရာမှာ အတိအကျပြမယ်
+    const g = d.prediction.predicted_candle;
+    const lastRealTime = bars.length ? bars[bars.length - 1].time : g.time;
+    const ghostTime = Math.max(g.time, lastRealTime + 900);
+    ghostSeries.setData([{ time: ghostTime, open: g.open, high: g.high, low: g.low, close: g.close }]);
+
+    chart.timeScale().applyOptions({ rightOffset: 7, barSpacing: 9 });
+    chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, bars.length - 52), to: bars.length + 7 });
+    renderHead(d.forming?.c);
+  } finally {
+    btn.disabled = false;
+  }
+}
 
 // Pattern detection ported from owner's live-pattern-chart.html
 function detectPattern(view) {
@@ -158,40 +432,53 @@ function renderHead(price) {
   const p = data.prediction;
   document.getElementById('symName').textContent = symbol.replace('USDT', ' / USDT');
   if (price) document.getElementById('livePrice').textContent = pf(price);
+
+  const col = p.bias === 'Bullish' ? '#0ecb81' : p.bias === 'Bearish' ? '#f6465d' : '#848e9c';
   const biasEl = document.getElementById('bias');
-  biasEl.textContent = `👻 ${p.bias} ${p.confidence}%`;
-  biasEl.style.color = p.bias === 'Bullish' ? '#0ecb81' : p.bias === 'Bearish' ? '#f6465d' : '#848e9c';
+  biasEl.textContent = `${p.bias} ${p.confidence}%`;
+  biasEl.style.color = col;
+
   document.getElementById('ghostClose').textContent = 'Ghost C ' + pf(p.predicted_candle.close);
   const lesson = data.lesson || {};
-  document.getElementById('meta').textContent =
-    `${p.engine ? 'AI: ' + p.engine + ' · ' : ''}${data.source === 'live' ? 'Live data' : 'Testnet data'} · ` +
-    `${lesson.samples ? '📚 မှန် ' + lesson.hits + '/' + lesson.samples : '📚 သင်ခန်းစာ စုနေဆဲ'} · နောက် candle ${hm(p.predicted_candle.time * 1000)} MMT`;
+  document.getElementById('meta').innerHTML =
+    `<span>AI: <b>${p.engine || 'Agent'}</b> · ${data.source === 'live' ? 'Live data' : 'Testnet data'} · ${lesson.samples ? 'မှန် ' + lesson.hits + '/' + lesson.samples : 'သင်ခန်းစာ စုနေဆဲ'}</span>` +
+    `<span>နောက် candle: <b>${hm(p.predicted_candle.time * 1000)} MMT</b></span>`;
+
   tabs.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.sym === symbol)));
-  const col = p.bias === 'Bullish' ? '#0ecb81' : p.bias === 'Bearish' ? '#f6465d' : '#848e9c';
+
   const bb = document.getElementById('biasBig');
   bb.textContent = p.bias.toUpperCase() + (p.bias === 'Bullish' ? ' ↗' : p.bias === 'Bearish' ? ' ↘' : ' →');
   bb.style.color = col;
   document.getElementById('confText').textContent = p.confidence + '% Confidence';
   document.getElementById('confBar').style.width = p.confidence + '%';
+
   const g = p.predicted_candle;
-  document.getElementById('predOhlc').textContent = `O: ${pf(g.open)}  H: ${pf(g.high)}  L: ${pf(g.low)}  C: ${pf(g.close)}`;
+  document.getElementById('predOhlc').innerHTML = `
+    <div class="ohlc-item"><span>O</span><b>${pf(g.open)}</b></div>
+    <div class="ohlc-item"><span>H</span><b>${pf(g.high)}</b></div>
+    <div class="ohlc-item"><span>L</span><b>${pf(g.low)}</b></div>
+    <div class="ohlc-item"><span>C</span><b>${pf(g.close)}</b></div>
+  `;
   const net = (g.close - g.open) / g.open * 100;
-  document.getElementById('predNet').innerHTML = `Estimated Net: <b style="color:${net >= 0 ? '#0ecb81' : '#f6465d'}">${net >= 0 ? '+' : ''}${net.toFixed(2)}%</b>`;
+  document.getElementById('predNet').innerHTML = `Estimated Move: <b style="color:${net >= 0 ? '#0ecb81' : '#f6465d'}">${net >= 0 ? '+' : ''}${net.toFixed(2)}%</b>`;
   document.getElementById('reason').textContent = p.reason || '–';
   const det = detectPattern(data.candles.slice(-42));
   const patEl = document.getElementById('pattern');
   patEl.textContent = det.pattern ? det.pattern.name : 'Pattern မတွေ့သေးပါ';
   patEl.style.color = det.pattern?.kind === 'bull' ? '#0ecb81' : det.pattern?.kind === 'bear' ? '#f6465d' : '#848e9c';
-  document.getElementById('patternWhy').textContent = det.pattern ? (det.pattern.kind === 'bull' ? 'Bullish pattern' : det.pattern.kind === 'bear' ? 'Bearish pattern' : 'Neutral pattern') : '';
+  document.getElementById('patternWhy').textContent = det.pattern ? det.pattern.kind + ' pattern' : '';
   document.getElementById('levels').innerHTML =
     `Resistance: <span style="color:#f6465d">${pf(det.resistance)}</span><br>Support: <span style="color:#0ecb81">${pf(det.support)}</span>`;
 }
 
-// REAL LIVE: Binance websocket, forming candle updates every tick.
 function connectWs() {
   if (ws) { try { ws.close(); } catch {} }
+  const wsEl = document.getElementById('wsState');
   ws = new WebSocket(`wss://fstream.binance.com/ws/${symbol.toLowerCase()}@kline_15m`);
-  ws.onopen = () => { document.getElementById('wsState').textContent = '● LIVE'; };
+  ws.onopen = () => {
+    wsEl.textContent = '● LIVE';
+    wsEl.classList.remove('offline');
+  };
   ws.onmessage = (ev) => {
     try {
       const k = JSON.parse(ev.data).k;
@@ -200,14 +487,20 @@ function connectWs() {
       if (data?.forming && bar.time !== Math.floor(data.forming.t / 1000)) { start(); return; }
       lastTick = Date.now();
       mainSeries.update(bar);
-      volumeSeries?.update({ time: bar.time, value: +k.v, color: bar.close >= bar.open ? 'rgba(14,203,129,0.45)' : 'rgba(246,70,93,0.45)' });
-      document.getElementById('livePrice').textContent = pf(bar.close);
-      document.getElementById('livePrice').style.color = bar.close >= bar.open ? '#0ecb81' : '#f6465d';
+      volumeSeries?.update({
+        time: bar.time,
+        value: +k.v,
+        color: bar.close >= bar.open ? 'rgba(14,203,129,0.35)' : 'rgba(246,70,93,0.35)'
+      });
+      const priceEl = document.getElementById('livePrice');
+      priceEl.textContent = pf(bar.close);
+      priceEl.style.color = bar.close >= bar.open ? '#0ecb81' : '#f6465d';
     } catch {}
   };
   ws.onclose = () => {
-    document.getElementById('wsState').textContent = '○ reconnecting…';
-    setTimeout(() => { if (ws.readyState === WebSocket.CLOSED) connectWs(); }, 2000);
+    wsEl.textContent = '○ reconnecting';
+    wsEl.classList.add('offline');
+    setTimeout(() => { if (ws && ws.readyState === WebSocket.CLOSED) connectWs(); }, 2000);
   };
   ws.onerror = () => { try { ws.close(); } catch {} };
 }
@@ -222,7 +515,7 @@ async function start() {
         const c = parseFloat(t.priceChangePercent);
         if (Number.isFinite(c)) {
           const el = document.getElementById('chg');
-          el.textContent = `(${c >= 0 ? '+' : ''}${c.toFixed(2)}%)`;
+          el.textContent = `${c >= 0 ? '+' : ''}${c.toFixed(2)}%`;
           el.style.color = c >= 0 ? '#0ecb81' : '#f6465d';
         }
       }).catch(() => {});
@@ -230,16 +523,18 @@ async function start() {
     document.getElementById('meta').textContent = 'Data မရပါ: ' + e.message;
   }
 }
+
 document.getElementById('predict').onclick = () => start();
-// Numbers run every second: countdown + fallback 1s poll when WS is quiet.
-let lastTick = 0;
+
 setInterval(() => {
   if (!data) return;
   const end = data.prediction.predicted_candle.time * 1000 + 15 * 60 * 1000;
   const left = Math.max(0, Math.floor((end - Date.now()) / 1000));
-  const mm = String(Math.floor(left / 60)).padStart(2, '0'), ss = String(left % 60).padStart(2, '0');
+  const mm = String(Math.floor(left / 60)).padStart(2, '0');
+  const ss = String(left % 60).padStart(2, '0');
   const el = document.getElementById('countdown');
-  if (el) el.textContent = '⏳ ' + mm + ':' + ss;
+  if (el) el.textContent = mm + ':' + ss;
+
   if (Date.now() - lastTick > 2500 && document.visibilityState === 'visible') {
     fetch('/api/ghost-public?symbol=' + symbol).then(r => r.json()).then(d => {
       if (d.forming && mainSeries) {
@@ -249,12 +544,19 @@ setInterval(() => {
     }).catch(() => {});
   }
 }, 1000);
+
 start();
 setInterval(() => { if (document.visibilityState === 'visible') loadData().catch(() => {}); }, 30000);
 
 let deferred;
-addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferred = e; document.getElementById('install').style.display = 'block'; });
-document.getElementById('install').onclick = async () => { if (deferred) { deferred.prompt(); deferred = null; } };
+addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  deferred = e;
+  document.getElementById('install').style.display = 'inline-block';
+});
+document.getElementById('install').onclick = async () => {
+  if (deferred) { deferred.prompt(); deferred = null; }
+};
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/ghost-sw.js').catch(() => {});
 </script>
 </body>
