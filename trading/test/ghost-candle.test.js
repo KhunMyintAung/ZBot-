@@ -18,7 +18,7 @@ test('uptrend ghost candle is mathematically valid', () => {
   assert.ok(Math.abs(p.predicted_candle.open - ks.at(-1).c) < 0.001);
   assert.ok(p.predicted_candle.high >= Math.max(p.predicted_candle.open, p.predicted_candle.close));
   assert.ok(p.predicted_candle.low <= Math.min(p.predicted_candle.open, p.predicted_candle.close));
-  assert.equal(p.predicted_candle.time, Math.floor((ks.at(-1).t + 900000) / 1000));
+  assert.equal(p.predicted_candle.time, Math.floor((ks.at(-1).t + 3600000) / 1000));
   assert.ok(p.confidence >= 50 && p.confidence <= 78);
 });
 
@@ -50,7 +50,7 @@ test('telegram format lists ZEC and WLD only with disclaimer', () => {
   const pred = predictGhostCandle(candles());
   const text = formatGhostTelegram(Object.fromEntries(GHOST_SYMBOLS.map((s) => [s, pred])));
   for (const coin of ['ZEC', 'WLD']) assert.match(text, new RegExp(coin));
-  assert.match(text, /Ghost Candle 15m/);
+  assert.match(text, /Ghost Candle 1H/);
   assert.match(text, /trade signal မဟုတ်/);
 });
 
