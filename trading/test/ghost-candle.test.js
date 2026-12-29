@@ -44,3 +44,12 @@ test('prompt carries symbol, indicators and 50 candles', () => {
   assert.match(prompt, /ATR/);
   assert.match(prompt, /Ghost Candle and return the JSON response only/);
 });
+
+import { formatGhostTelegram } from '../src/ghost-telegram.js';
+test('telegram format lists all four coins with disclaimer', () => {
+  const pred = predictGhostCandle(candles());
+  const text = formatGhostTelegram(Object.fromEntries(GHOST_SYMBOLS.map((s) => [s, pred])));
+  for (const coin of ['ZEC', 'SOL', 'HYPE', 'BNB']) assert.match(text, new RegExp(coin));
+  assert.match(text, /Ghost Candle 15m/);
+  assert.match(text, /trade signal မဟုတ်/);
+});
