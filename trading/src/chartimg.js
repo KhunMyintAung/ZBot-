@@ -40,7 +40,7 @@ export function chartSvg(d, W = 1100, H = 640) {
   const n = d.now;
   const trend = n.trend === 'down' ? 'DOWNTREND (price below EMA200): only SHORT' : 'UPTREND (price above EMA200): only LONG';
   const pat = d.strategy === 'combo' || d.strategy === 'pattern';
-  const want = d.strategy === 'breakout4h' ? 'waits for 4H Donchian-20 breakout'
+  const want = d.strategy === 'breakout1h' ? 'waits for 1H Donchian-20 breakout (4H analysis bias + ADX>=20)' : d.strategy === 'breakout4h' ? 'waits for 4H Donchian-20 breakout'
     : d.strategy === 'pattern' ? `waits for a chart pattern to break ${n.trend === 'down' ? 'DOWN' : 'UP'}`
     : (n.trend === 'down' ? 'waits for EMA20 to cross BELOW EMA50' : 'waits for EMA20 to cross ABOVE EMA50') + (pat ? ' or a pattern breakout' : '');
   const S = d.signal;
@@ -68,7 +68,7 @@ export function chartSvg(d, W = 1100, H = 640) {
   leg((x, y) => o.push(`<circle cx="${x + 8}" cy="${y}" r="5" fill="${C.text}"/>`), 'Entry');
   if (d.events.some((e) => e.pattern)) leg(lineLeg(C.muted), 'Pattern');
   leg(lineLeg(C.sl, '5 4'), 'SL');
-  if (d.strategy !== 'breakout4h' && (d.trades ?? []).some((t) => t.tp)) leg(lineLeg(C.tp, '5 4'), d.strategy === 'breakout4h' ? '10-candle exit' : 'TP');
+  if (!['breakout4h', 'breakout1h'].includes(d.strategy) && (d.trades ?? []).some((t) => t.tp)) leg(lineLeg(C.tp, '5 4'), 'TP');
   leg((x, y) => o.push(`<path d="M${x + 3},${y - 5}L${x + 13},${y + 5}M${x + 3},${y + 5}L${x + 13},${y - 5}" stroke="${C.text}" stroke-width="2.5" stroke-linecap="round"/>`), 'Exit');
 
   // plot

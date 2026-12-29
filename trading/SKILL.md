@@ -42,7 +42,7 @@ For every signal, verify and show:
 1. Status: `READY`, `WATCH`, or `NO_TRADE`, plus side and symbol/product.
 2. Entry price/range and trigger. Never give entry alone.
 3. Stop Loss and the invalidation condition.
-4. TP1, or for Bot 4H Breakout a separate **10-candle exit trigger** (never a
+4. TP1, or for Bot Donchian Breakout a separate **10-candle exit trigger** (never a
    fake fixed TP): Long = lowest low of prior 10 candles; Short = highest high
    of prior 10 candles; exclude the candle being checked; exit only after a
    close crosses the trigger, at the next candle open; stop hit first wins.
@@ -56,10 +56,10 @@ For every signal, verify and show:
    verified, use `WATCH` with no quantity. A verified hard-rule violation is
    `NO_TRADE`.
 
-## Bot 4H Breakout
+## Bot 1H Entry + 4H Analysis (legacy Bot 4H Breakout)
 
 - Markets: BTCUSDT, ETHUSDT, SOLUSDT, BNBUSDT USDⓈ-M perpetuals, paper only.
-- Long: closed 4H close above prior-20 highest high (signal candle excluded),
+- Long: closed 1H close above prior-20 highest high (signal candle excluded), 1H ADX>=20, and 4H analysis bias long (4H close > EMA200; 4H is analysis only, no 4H entries),
   enter next candle open. Short is mirrored below prior-20 lowest low.
 - Stop: 2×ATR(14) from entry, ATR at signal-candle close; never widen.
 - Exit: 10-candle exit trigger above; no fixed TP.
@@ -86,7 +86,7 @@ For every signal, verify and show:
 - Public alerts are short and **READY-signal-only**. `WATCH` / `NO_TRADE` /
   no setup = no Telegram post and no Binance Square post.
 - Every READY alert shows Coin + LONG/SHORT, Entry, SL, TP1/TP2 (or the
-  separate 10-candle exit trigger for Bot 4H Breakout), why enter, profit
+  separate 10-candle exit trigger for Bot Donchian Breakout), why enter, profit
   potential as a % scenario to TP1/TP2 (never a guarantee), Risk 0.5%,
   leverage 1x, Paper only, and MMT time. Never entry alone.
 - Telegram format is a premium dark/gold image signal card plus a short,
