@@ -106,8 +106,8 @@ async function loadData() {
   mainSeries.setData(bars);
   volumeSeries.setData(bars.map((b, i) => ({ time: b.time, value: (i < d.candles.length ? d.candles[i] : d.forming)?.v ?? 0, color: b.close >= b.open ? 'rgba(14,203,129,0.45)' : 'rgba(246,70,93,0.45)' })));
   const g = d.prediction.predicted_candle;
-  ghostSeries.setData([{ time: g.time, open: g.open, high: g.high, low: g.low, close: g.close }]);
-  chart.timeScale().fitContent(); chart.timeScale().applyOptions({ rightOffset: 7 });
+  ghostSeries.setData([{ time: g.time + 900, open: g.open, high: g.high, low: g.low, close: g.close }]); // future zone, no overlap with real candle
+  chart.timeScale().applyOptions({ rightOffset: 7, barSpacing: 9 }); chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, bars.length - 52), to: bars.length + 7 });
   renderHead(d.forming?.c);
 }
 
