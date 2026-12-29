@@ -15,7 +15,7 @@ export async function predictGhostAI(symbol, candles, lesson = {}, fetchImpl = f
         model,
         temperature: 0.2,
         max_tokens: 400,
-        messages: [{ role: 'user', content: buildGhostPrompt(symbol, candles) }],
+        messages: [{ role: 'user', content: buildGhostPrompt(symbol, candles, lesson) }],
       }),
       signal: AbortSignal.timeout(45000),
     });

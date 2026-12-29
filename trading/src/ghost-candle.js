@@ -132,7 +132,7 @@ export function validateGhostPrediction(pred, candlesOrLast) {
   };
 }
 
-export function buildGhostPrompt(symbol, candles) {
+export function buildGhostPrompt(symbol, candles, lesson = {}) {
   const ks = candles.slice(-50);
   const f = features(ks);
   const rows = ks.map((k) => [Math.floor(k.t / 1000), k.o, k.h, k.l, k.c, k.v]);
@@ -149,7 +149,8 @@ Strict Analysis Rules:
    - \`open\` should be equal to or very close to the previous candle's \`close\`
    - Keep the candle body and wick range realistic based on recent 15m volatility (ATR).
 5. Do NOT default to Neutral unless the last 5 candles have a range smaller than 0.5 * ATR.
-6. For your predicted_candle:
+6. Learn from your recent graded predictions for this symbol (below the data). If the same bias missed repeatedly, do NOT repeat it without fresh confirming evidence (new volume delta + EMA cross + level rejection). In a ranging market, expect mean reversion toward EMA21/support-resistance midpoint instead of trend continuation. If RSI is oversold (<35) near support, a Bearish call needs a fresh breakdown close, not just downtrend context; likewise Bullish into overbought resistance needs a fresh breakout close.
+7. For your predicted_candle:
    - Strictly keep the total wick range (high - low) between 0.6 * ATR and 1.5 * ATR.
    - Base your direction (Bullish/Bearish) on volume delta, EMA 9/21 cross, and whether price is rejecting recent support or resistance.
 
