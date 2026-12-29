@@ -12,6 +12,7 @@ import { Binance } from './binance.js';
 import { predictGhostCandle, GHOST_SYMBOLS } from './ghost-candle.js';
 import { loadConfig, STATE_DIR } from './config.js';
 import { mmtTime, priceStr } from './plain.js';
+import { ghostChartPng } from './ghost-chart.js';
 
 const icon = (bias) => (bias === 'Bullish' ? '🟢' : bias === 'Bearish' ? '🔴' : '⚪');
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -117,16 +118,26 @@ export async function postGhostTelegram(cfg, {
   const token = (process.env.TELEGRAM_BOT_TOKEN ?? '').trim();
   const chatId = (process.env.TELEGRAM_GROUP_ID ?? '').trim();
   if (!token || !chatId) throw new Error('TELEGRAM_BOT_TOKEN / TELEGRAM_GROUP_ID missing in .env');
-  const res = await fetchImpl(`https://api.telegram.org/bot${token}/sendMessage`, {
-    method: 'POST', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({
-      chat_id: chatId,
-      text: formatGhostTelegram(preds, { graded: gradedNow, lessons, source }),
-      disable_web_page_preview: true,
-    }),
-  });
-  const body = await res.json().catch(() => null);
-  if (!body?.ok) throw new Error(`Telegram ghost post failed: ${body?.description ?? res.status}`);
+  // Chart first: live candles + gold ghost candle in one image, short caption.
+  const caption = formatGhostTelegram(preds, { graded: gradedNow, lessons, source }).slice(0, 1024);
+  let body = null;
+  try {
+    const png = ghostChartPng(preds, candlesBySymbol, gradedNow);
+    const form = new FormData();
+    form.append('chat_id', chatId);
+    form.append('caption', caption);
+    form.append('photo', new Blob([png], { type: 'image/png' }), 'ghost-live-chart.png');
+    const res = await fetchImpl(`https://api.telegram.org/bot${token}/sendPhoto`, { method: 'POST', body: form });
+    body = await res.json().catch(() => null);
+    if (!body?.ok) throw new Error(body?.description ?? res.status);
+  } catch (e) {
+    const res = await fetchImpl(`https://api.telegram.org/bot${token}/sendMessage`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ chat_id: chatId, text: caption, disable_web_page_preview: true }),
+    });
+    body = await res.json().catch(() => null);
+    if (!body?.ok) throw new Error(`Telegram ghost post failed: ${body?.description ?? res.status} (photo: ${e.message})`);
+  }
   for (const symbol of GHOST_SYMBOLS) {
     history.records.push({ symbol, pred: preds[symbol], source, at: new Date().toISOString() });
   }
