@@ -53,3 +53,24 @@ test('telegram format lists all four coins with disclaimer', () => {
   assert.match(text, /Ghost Candle 15m/);
   assert.match(text, /trade signal မဟုတ်/);
 });
+
+import { gradeGhost, ghostLessons } from '../src/ghost-telegram.js';
+test('grading compares prediction with the real candle', () => {
+  const rec = { symbol: 'ZECUSDT', pred: { predicted_candle: { time: 1, open: 100, high: 102, low: 99, close: 101 }, bias: 'Bullish', confidence: 60 } };
+  const g = gradeGhost(rec, { o: 100, h: 101.5, l: 99.5, c: 100.5 });
+  assert.equal(g.hit, true);
+  assert.equal(g.rangeCovered, true);
+  assert.ok(g.closeErrPct < 0);
+  const miss = gradeGhost(rec, { o: 100, h: 100.4, l: 98, c: 98.5 });
+  assert.equal(miss.hit, false);
+});
+test('lesson scales move and confidence from graded history', () => {
+  const recs = Array.from({ length: 10 }, () => gradeGhost(
+    { symbol: 'SOLUSDT', pred: { predicted_candle: { time: 1, open: 100, high: 102, low: 99, close: 101 }, bias: 'Bullish', confidence: 60 } },
+    { o: 100, h: 103, l: 99.5, c: 102 }));
+  const lesson = ghostLessons(recs).SOLUSDT;
+  assert.equal(lesson.samples, 10);
+  assert.equal(lesson.hits, 10);
+  assert.ok(lesson.moveFactor > 1);
+  assert.ok(lesson.confidenceAdj > 0);
+});

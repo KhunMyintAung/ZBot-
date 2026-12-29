@@ -136,6 +136,14 @@ details.fold{margin-top:12px}details.fold>summary{cursor:pointer;font-weight:600
   <div class="team" id="team"><div class="empty">Loading…</div></div>
 </section>
 
+
+<section class="card" id="secGhost">
+  <div class="head"><div><h2>👻 Ghost Candle 15m</h2><p class="hint" id="ghostHint">Live data · နောက် candle ခန့်မှန်းချက် chart ပေါ်မှာ ရွှေရောင် အစက်ချ candle နဲ့ ပြထားပါတယ်</p></div>
+  <div class="seg" role="group" aria-label="Ghost coin" id="ghostCoins"></div></div>
+  <div class="chart" id="ghostChart"></div><div class="legend" id="ghostLegend"></div>
+  <p id="ghostNow"></p>
+</section>
+
 <section class="card" id="secSignal">
   <div class="head"><div><h2>Signal chart</h2><p class="hint" id="sigHint"></p></div>
   <div class="seg" role="group" aria-label="Coin" id="sigCoins"></div></div>
@@ -577,6 +585,77 @@ function barChart(box, symbols, trades) {
 
 function toast(id, msg, kind) { const t = $(id); t.textContent = msg; t.className = 'toast' + (kind ? ' ' + kind : ''); }
 
+
+// ---------- ghost candle chart ----------
+let ghostSym = 'ZECUSDT', GHOST = null;
+async function loadGhost(force) {
+  const syms = ['ZECUSDT','SOLUSDT','HYPEUSDT','BNBUSDT'];
+  const seg = $('ghostCoins');
+  if (!seg.dataset.done) {
+    seg.dataset.done = '1';
+    seg.innerHTML = syms.map((x) => `<button data-sym="${x}">${coin(x)}</button>`).join('');
+    seg.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => { ghostSym = b.dataset.sym; loadGhost(true); }));
+  }
+  seg.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.sym === ghostSym)));
+  if (!force && GHOST && GHOST.symbol === ghostSym && Date.now() - GHOST.loaded < 60000) return;
+  try {
+    const r = await fetch('/api/ghost?symbol=' + ghostSym);
+    if (r.status === 401) { location.href = '/login'; return; }
+    const d = await r.json();
+    if (d.ok === false) throw new Error(d.error);
+    GHOST = { ...d, loaded: Date.now() };
+    drawGhost();
+  } catch (e) {
+    $('ghostChart').innerHTML = `<div class="empty">Ghost data မရပါ: ${esc(e.message)}</div>`;
+  }
+}
+function drawGhost() {
+  const d = GHOST, box = $('ghostChart');
+  if (!d) return;
+  box.innerHTML = '';
+  const ks = d.candles, g = d.prediction.predicted_candle;
+  const W = Math.max(box.clientWidth, 280), H = 300, m = { l: 8, r: 64, t: 22, b: 26 };
+  const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': `${coin(d.symbol)} 15m candles with ghost prediction` }, box);
+  const vals = ks.flatMap((k) => [k.h, k.l]).concat([g.high, g.low]);
+  let lo = Math.min(...vals), hi = Math.max(...vals);
+  const pad = (hi - lo) * 0.08; lo -= pad; hi += pad;
+  const n = ks.length + 1; // + ghost candle slot at the right edge
+  const step = (W - m.l - m.r) / n, bw = Math.max(2, Math.min(10, step * 0.68));
+  const x = (i) => m.l + step * (i + 0.5);
+  const y = (v) => m.t + (hi - v) / (hi - lo) * (H - m.t - m.b);
+  const muted = css('--muted'), upC = css('--up'), dnC = css('--dn'), gold = '#f0b90b';
+  for (const v of niceTicks(lo, hi, 4)) {
+    el('line', { x1: m.l, x2: W - m.r, y1: y(v), y2: y(v), stroke: css('--grid'), 'stroke-width': 1 }, svg);
+    el('text', { x: W - m.r + 6, y: y(v) + 4, 'font-size': 10.5, fill: muted }, svg).textContent = priceFmt(v);
+  }
+  ks.forEach((k, i) => {
+    const col = k.c >= k.o ? upC : dnC, cx = x(i);
+    el('line', { x1: cx, x2: cx, y1: y(k.h), y2: y(k.l), stroke: col, 'stroke-width': 1 }, svg);
+    el('rect', { x: cx - bw / 2, y: y(Math.max(k.o, k.c)), width: bw, height: Math.max(1, Math.abs(y(k.o) - y(k.c))), fill: col }, svg);
+  });
+  for (const [key, col] of [['e9', css('--ema1')], ['e21', css('--ema2')]]) {
+    const pts = ks.map((k, i) => Number.isFinite(k[key]) ? `${x(i).toFixed(1)},${y(k[key]).toFixed(1)}` : null).filter(Boolean);
+    if (pts.length > 1) el('path', { d: 'M' + pts.join('L'), fill: 'none', stroke: col, 'stroke-width': 1.6 }, svg);
+  }
+  // ghost candle: gold dashed outline, translucent fill, right after last real candle
+  const gx = x(ks.length), gUp = g.close >= g.open;
+  el('line', { x1: gx, x2: gx, y1: y(g.high), y2: y(g.low), stroke: gold, 'stroke-width': 2, 'stroke-dasharray': '3 2' }, svg);
+  el('rect', { x: gx - bw / 2 - 1, y: y(Math.max(g.open, g.close)), width: bw + 2, height: Math.max(2, Math.abs(y(g.open) - y(g.close))), fill: gUp ? upC : dnC, 'fill-opacity': 0.35, stroke: gold, 'stroke-width': 2, 'stroke-dasharray': '4 2' }, svg);
+  el('text', { x: gx, y: Math.max(12, y(g.high) - 8), 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, fill: gold }, svg).textContent = '👻 ' + d.prediction.bias + ' ' + d.prediction.confidence + '%';
+  el('text', { x: gx, y: H - 7, 'text-anchor': 'middle', 'font-size': 11, fill: gold }, svg).textContent = dt(g.time * 1000);
+  el('text', { x: x(0), y: H - 7, 'font-size': 11, fill: muted }, svg).textContent = dt(ks[0].t);
+  $('ghostLegend').innerHTML =
+    `<span><i style="background:${upC};width:7px;height:11px"></i>တက်</span><span><i style="background:${dnC};width:7px;height:11px"></i>ကျ</span>` +
+    `<span><i style="background:transparent;border:2px dashed ${gold};width:9px;height:11px"></i>👻 Ghost (ခန့်မှန်း)</span>` +
+    `<span><i style="background:${css('--ema1')}"></i>EMA9</span><span><i style="background:${css('--ema2')}"></i>EMA21</span>`;
+  const lesson = d.lesson || {};
+  $('ghostNow').innerHTML =
+    `<b>${coin(d.symbol)}</b> နောက် 15m: O ${priceFmt(g.open)} · H ${priceFmt(g.high)} · L ${priceFmt(g.low)} · C <b>${priceFmt(g.close)}</b>` +
+    ` · ${d.source === 'live' ? 'Live data' : 'Testnet data'}` +
+    (lesson.samples ? ` · 📚 သင်ခန်းစာ: မှန် ${lesson.hits}/${lesson.samples} (move x${lesson.moveFactor})` : ' · 📚 သင်ခန်းစာ စုနေဆဲ') +
+    `<br><span class="hint">${esc(d.prediction.reason)}</span>`;
+}
+
 // ---------- signal chart ----------
 let sigSym = null, SIG = null;
 const triPath = (cx, cy, up, s = 6) => up
@@ -922,10 +1001,10 @@ async function loadTeam() {
 document.querySelectorAll('.seg button[data-src]').forEach((b) => b.addEventListener('click', () => {
   src = b.dataset.src; try { localStorage.setItem('zbot-src', src); } catch {} render();
 }));
-let rt; window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { if (S) render(); drawSignal(); }, 150); });
-loadSettings().then(load).then(() => loadSignal(true));
+let rt; window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { if (S) render(); drawSignal(); drawGhost(); }, 150); });
+loadSettings().then(load).then(() => { loadSignal(true); loadGhost(true); });
 loadKeys(); loadTeam();
-setInterval(load, 5000); setInterval(loadTeam, 20000); setInterval(() => loadSignal(false), 15000);
+setInterval(load, 5000); setInterval(loadTeam, 20000); setInterval(() => loadSignal(false), 15000); setInterval(() => loadGhost(false), 30000);
 </script>
 </body>
 </html>

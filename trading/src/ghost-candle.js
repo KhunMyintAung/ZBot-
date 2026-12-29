@@ -38,7 +38,7 @@ function features(candles) {
   return { last, atr14, ema9, ema21, ema21Prev, rsi14, hi20, lo20, volRatio, hh, hl, lh, ll, mom4, mom12, body, upperWick, lowerWick };
 }
 
-export function predictGhostCandle(candles) {
+export function predictGhostCandle(candles, lesson = {}) {
   if (!Array.isArray(candles) || candles.length < 50) throw new Error('Ghost candle needs at least 50 closed 15m candles');
   const ks = candles.slice(-50);
   const f = features(ks);
@@ -60,14 +60,14 @@ export function predictGhostCandle(candles) {
 
   const bias = score >= 12 ? 'Bullish' : score <= -12 ? 'Bearish' : 'Neutral';
   const open = f.last.c;
-  const move = (score / 100) * 0.55 * f.atr14;
+  const move = (score / 100) * 0.55 * f.atr14 * clamp(lesson.moveFactor ?? 1, 0.5, 1.5);
   const close = open + move;
   const wickUp = f.atr14 * (bias === 'Bullish' ? 0.22 : 0.34);
   const wickDn = f.atr14 * (bias === 'Bearish' ? 0.22 : 0.34);
   const high = Math.max(open, close) + wickUp;
   const low = Math.min(open, close) - wickDn;
   // Next-candle direction is close to a coin flip; keep confidence honest.
-  const confidence = Math.round(clamp(50 + Math.abs(score) * 0.32 + (f.volRatio >= 1.2 ? 3 : 0), 50, 78));
+  const confidence = Math.round(clamp(50 + Math.abs(score) * 0.32 + (f.volRatio >= 1.2 ? 3 : 0) + clamp(lesson.confidenceAdj ?? 0, -10, 10), 45, 78));
   const structure = f.hh && f.hl ? 'HH/HL uptrend' : f.lh && f.ll ? 'LH/LL downtrend' : 'range/consolidation';
   const reason = `${structure}, EMA9 ${f.ema9 >= f.ema21 ? 'above' : 'below'} EMA21, RSI ${round(f.rsi14, 1)}, ` +
     `volume ${round(f.volRatio, 2)}x avg, 20-candle range ${round(f.lo20)}-${round(f.hi20)}; ` +
@@ -154,11 +154,11 @@ Predict the next 15-minute Ghost Candle and return the JSON response only.`;
 
 // Fetch last 50 closed 15m candles per symbol (public data, paper-safe)
 // and return { SYMBOL: prediction }.
-export async function ghostCandles(exchange, symbols = GHOST_SYMBOLS) {
+export async function ghostCandles(exchange, symbols = GHOST_SYMBOLS, lessons = {}) {
   const out = {};
   for (const symbol of symbols) {
     const ks = await exchange.closedKlines(symbol, '15m', 60);
-    out[symbol] = predictGhostCandle(ks.slice(-50));
+    out[symbol] = predictGhostCandle(ks.slice(-50), lessons[symbol]);
   }
   return out;
 }
