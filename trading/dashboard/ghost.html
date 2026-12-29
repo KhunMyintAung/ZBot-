@@ -67,11 +67,13 @@ function chart(d) {
   return s;
 }
 
+const STATE = {};
 async function load() {
   const out = [];
   for (const sym of SYMS) {
     try {
-      const d = await (await fetch('/api/ghost-public?symbol=' + sym)).json();
+      const d = STATE[sym] ?? await (await fetch('/api/ghost-public?symbol=' + sym)).json();
+      STATE[sym] = d;
       if (d.ok === false) throw new Error(d.error);
       const p = d.prediction, col = p.bias === 'Bullish' ? '#0ecb81' : p.bias === 'Bearish' ? '#f6465d' : '#848e9c';
       const lesson = d.lesson || {};
@@ -85,7 +87,28 @@ async function load() {
   }
   document.getElementById('cards').innerHTML = out.join('');
 }
-load(); setInterval(load, 5000);
+load(); setInterval(async () => { for (const sym of SYMS) delete STATE[sym]; load(); }, 30000);
+// REAL LIVE: Binance websocket kline stream, forming candle moves every tick.
+function connectWs() {
+  const streams = SYMS.map(s => s.toLowerCase() + '@kline_15m').join('/');
+  const ws = new WebSocket('wss://fstream.binance.com/ws/' + streams);
+  ws.onmessage = (ev) => {
+    try {
+      const m = JSON.parse(ev.data), k = m.k;
+      if (!k) return;
+      const sym = m.s, d = STATE[sym];
+      if (!d) return;
+      const forming = { t: k.t, o: +k.o, h: +k.h, l: +k.l, c: +k.c, v: +k.v, closeT: k.T };
+      if (d.forming && d.forming.t !== forming.t) { delete STATE[sym]; load(); return; }
+      d.forming = forming;
+      const now = Date.now();
+      if (now - (window.__lastDraw || 0) > 400) { window.__lastDraw = now; load(); }
+    } catch {}
+  };
+  ws.onclose = () => setTimeout(connectWs, 2000);
+  ws.onerror = () => { try { ws.close(); } catch {} };
+}
+connectWs();
 
 let deferred;
 addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferred = e; document.getElementById('install').style.display = 'block'; });
