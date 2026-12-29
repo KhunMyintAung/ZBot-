@@ -12,7 +12,7 @@ import {
   currentSettings, saveSettings as saveSettingsShared, keyStatus, saveKeys, chartData, parseCsv,
 } from './service.js';
 import { FOREX_SYMBOLS, forexPnl } from './forex.js';
-import { predictGhostCandle, GHOST_SYMBOLS } from './ghost-candle.js';
+import { predictGhostCandle, GHOST_SYMBOLS, detectPattern } from './ghost-candle.js';
 import { ghostLessons } from './ghost-telegram.js';
 import { ema } from './indicators.js';
 
@@ -297,6 +297,35 @@ export function startDashboard(_cfg, port = 8787) {
           res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store', ...cors });
           return res.end(JSON.stringify(data));
         } catch (e) { return json(res, 503, { ok: false, error: e.message }, cors); }
+      }
+
+      // GhostCandleForecastProps API for the owner's React hook:
+      // GET /api/ghost-candle?symbol=ZECUSDT&timeframe=15m
+      if (url.pathname === '/api/ghost-candle') {
+        const cors = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET, OPTIONS' };
+        if (req.method === 'OPTIONS') return send(res, 204, 'text/plain', '', cors);
+        if (req.method !== 'GET') return json(res, 405, { error: 'GET only' }, cors);
+        try {
+          const symbol = String(url.searchParams.get('symbol') ?? 'ZECUSDT').toUpperCase();
+          const d = await ghostData(symbol);
+          const g = d.prediction.predicted_candle;
+          const det = detectPattern(d.candles.slice(-42));
+          const fmt = (v) => v >= 1 ? v.toFixed(2) : v.toFixed(5);
+          const payload = {
+            symbol: symbol.replace('USDT', ' / USDT'),
+            timeframe: String(url.searchParams.get('timeframe') ?? '15m'),
+            bias: d.prediction.bias.toUpperCase(),
+            confidence: d.prediction.confidence,
+            ohlc: { open: fmt(g.open), high: fmt(g.high), low: fmt(g.low), close: fmt(g.close) },
+            pattern: det.pattern,
+            resistance: fmt(det.resistance),
+            support: fmt(det.support),
+            reasoning: d.prediction.reason,
+            updatedAt: new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Rangoon' }) + ' MMT',
+          };
+          res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store', ...cors });
+          return res.end(JSON.stringify(payload));
+        } catch (e) { return json(res, 503, { error: e.message }, cors); }
       }
 
       // ---- login ----

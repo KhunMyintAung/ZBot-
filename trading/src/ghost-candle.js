@@ -196,3 +196,43 @@ export async function ghostCandles(exchange, symbols = GHOST_SYMBOLS, lessons = 
   }
   return out;
 }
+
+// Pattern + levels (ported from owner's live-pattern-chart.html).
+export function detectPattern(view) {
+  const highs = [], lows = [];
+  for (let i = 2; i < view.length - 2; i++) {
+    const h = view[i].h, l = view[i].l;
+    if (h >= view[i-1].h && h >= view[i-2].h && h >= view[i+1].h && h >= view[i+2].h) highs.push({ i, p: h });
+    if (l <= view[i-1].l && l <= view[i-2].l && l <= view[i+1].l && l <= view[i+2].l) lows.push({ i, p: l });
+  }
+  let atr = 0;
+  for (let i = Math.max(1, view.length - 14); i < view.length; i++)
+    atr += Math.max(view[i].h - view[i].l, Math.abs(view[i].h - view[i-1].c), Math.abs(view[i].l - view[i-1].c));
+  atr /= 14;
+  const tol = Math.max(atr * 0.45, view.at(-1).c * 0.0025);
+  const near = (a, b, t) => Math.abs(a - b) <= t;
+  const found = [];
+  if (lows.length >= 2) { const a = lows.at(-2), b = lows.at(-1);
+    if (near(a.p, b.p, tol) && b.i - a.i >= 3) found.push({ name: 'Double Bottom', kind: 'bull' }); }
+  if (highs.length >= 2) { const a = highs.at(-2), b = highs.at(-1);
+    if (near(a.p, b.p, tol) && b.i - a.i >= 3) found.push({ name: 'Double Top', kind: 'bear' }); }
+  if (lows.length >= 3) { const a = lows.at(-3), b = lows.at(-2), c = lows.at(-1);
+    if (b.p < a.p - tol && b.p < c.p - tol && near(a.p, c.p, tol * 1.4)) found.push({ name: 'Inverse Head & Shoulders', kind: 'bull' }); }
+  if (highs.length >= 3) { const a = highs.at(-3), b = highs.at(-2), c = highs.at(-1);
+    if (b.p > a.p + tol && b.p > c.p + tol && near(a.p, c.p, tol * 1.4)) found.push({ name: 'Head & Shoulders', kind: 'bear' }); }
+  if (highs.length >= 2 && lows.length >= 2) {
+    const h1 = highs.at(-2), h2 = highs.at(-1), l1 = lows.at(-2), l2 = lows.at(-1);
+    if (near(h1.p, h2.p, tol) && l2.p > l1.p + tol * 0.4) found.push({ name: 'Ascending Triangle', kind: 'bull' });
+    else if (near(l1.p, l2.p, tol) && h2.p < h1.p - tol * 0.4) found.push({ name: 'Descending Triangle', kind: 'bear' });
+    else if (h2.p < h1.p && l2.p > l1.p) found.push({ name: 'Symmetrical Triangle', kind: 'neutral' });
+    if (h2.p > h1.p && l2.p > l1.p) found.push({ name: 'Higher High / Higher Low', kind: 'bull' });
+    if (h2.p < h1.p && l2.p < l1.p) found.push({ name: 'Lower High / Lower Low', kind: 'bear' });
+  }
+  const rank = { 'Inverse Head & Shoulders': 5, 'Head & Shoulders': 5, 'Double Bottom': 4, 'Double Top': 4, 'Ascending Triangle': 3, 'Descending Triangle': 3, 'Symmetrical Triangle': 2, 'Higher High / Higher Low': 1, 'Lower High / Lower Low': 1 };
+  found.sort((a, b) => (rank[b.name] || 0) - (rank[a.name] || 0));
+  return {
+    pattern: found[0]?.name ?? 'No clear pattern',
+    resistance: highs.length ? highs.at(-1).p : Math.max(...view.map((c) => c.h)),
+    support: lows.length ? lows.at(-1).p : Math.min(...view.map((c) => c.l)),
+  };
+}
