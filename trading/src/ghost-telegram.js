@@ -48,7 +48,9 @@ export function ghostLessons(records) {
       ? clamp(ratios.reduce((a, b) => a + b, 0) / ratios.length, 0.5, 1.5) : 1;
     const confidenceAdj = graded.length >= 8
       ? Math.round(clamp(((hits / graded.length) - 0.5) * 20, -10, 10)) : 0;
-    lessons[symbol] = { samples: graded.length, hits, moveFactor: Number(moveFactor.toFixed(2)), confidenceAdj };
+    lessons[symbol] = { samples: graded.length, hits, moveFactor: Number(moveFactor.toFixed(2)), confidenceAdj,
+      recent: graded.slice(-6).map((r) => ({ bias: r.pred.bias, confidence: r.pred.confidence,
+        predClose: r.pred.predicted_candle.close, actualClose: r.actual.c, hit: Boolean(r.hit) })) };
   }
   return lessons;
 }
