@@ -589,7 +589,7 @@ function toast(id, msg, kind) { const t = $(id); t.textContent = msg; t.classNam
 // ---------- ghost candle chart ----------
 let ghostSym = 'ZECUSDT', GHOST = null;
 async function loadGhost(force) {
-  const syms = ['ZECUSDT','SOLUSDT','HYPEUSDT','BNBUSDT'];
+  const syms = ['ZECUSDT','WLDUSDT'];
   const seg = $('ghostCoins');
   if (!seg.dataset.done) {
     seg.dataset.done = '1';
@@ -640,7 +640,7 @@ function drawGhost() {
   // ghost candle: gold dashed outline, translucent fill, right after last real candle
   const gx = x(ks.length), gUp = g.close >= g.open;
   el('line', { x1: gx, x2: gx, y1: y(g.high), y2: y(g.low), stroke: gold, 'stroke-width': 2, 'stroke-dasharray': '3 2' }, svg);
-  el('rect', { x: gx - bw / 2 - 1, y: y(Math.max(g.open, g.close)), width: bw + 2, height: Math.max(2, Math.abs(y(g.open) - y(g.close))), fill: gUp ? upC : dnC, 'fill-opacity': 0.35, stroke: gold, 'stroke-width': 2, 'stroke-dasharray': '4 2' }, svg);
+  el('rect', { x: gx - bw / 2 - 1, y: y(Math.max(g.open, g.close)), width: bw + 2, height: Math.max(2, Math.abs(y(g.open) - y(g.close))), fill: gUp ? upC : dnC, 'fill-opacity': 0.15, stroke: gold, 'stroke-width': 2, 'stroke-dasharray': '4 2' }, svg);
   el('text', { x: gx, y: Math.max(12, y(g.high) - 8), 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, fill: gold }, svg).textContent = '👻 ' + d.prediction.bias + ' ' + d.prediction.confidence + '%';
   el('text', { x: gx, y: H - 7, 'text-anchor': 'middle', 'font-size': 11, fill: gold }, svg).textContent = dt(g.time * 1000);
   el('text', { x: x(0), y: H - 7, 'font-size': 11, fill: muted }, svg).textContent = dt(ks[0].t);

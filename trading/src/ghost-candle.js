@@ -5,7 +5,7 @@
 // validateGhostPrediction() before anyone trusts it.
 import { ema, rsi, atr } from './indicators.js';
 
-export const GHOST_SYMBOLS = ['ZECUSDT', 'SOLUSDT', 'HYPEUSDT', 'BNBUSDT'];
+export const GHOST_SYMBOLS = ['ZECUSDT', 'WLDUSDT']; // owner: Zcash + WLD only
 export const GHOST_INTERVAL_MS = 15 * 60 * 1000;
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
