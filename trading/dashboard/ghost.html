@@ -175,12 +175,12 @@
   /* Insights Grid */
   .insights {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
     gap: 12px;
     margin-top: 12px;
   }
   .insight {
-    background: var(--surface);
+    background: #12161f;
     border: 1px solid var(--border);
     border-radius: 14px;
     padding: 14px 16px;
@@ -209,6 +209,7 @@
     gap: 6px 12px;
     font-size: 13px;
     font-variant-numeric: tabular-nums;
+    margin-top: 12px;
   }
   .ohlc-item {
     display: flex; justify-content: space-between;
@@ -219,11 +220,11 @@
   .ohlc-item b { color: var(--text); }
   .reason { color: #b7bdc6; font-size: 13px; line-height: 1.55; margin: 0; }
 
-  .chip{display:inline-flex;align-items:center;gap:4px;border-radius:6px;padding:2px 8px;font-size:11px;font-weight:600;border:1px solid}
-  .chips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
-  .conf-badge{border-radius:99px;padding:2px 10px;font-size:12px;font-weight:700;border:1px solid}
-  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.45}}
-  .skeleton{animation:pulse 1.4s ease-in-out infinite}
+  .chip { display: inline-flex; align-items: center; gap: 4px; border-radius: 6px; padding: 2px 8px; font-size: 11px; font-weight: 600; border: 1px solid; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+  .conf-badge { border-radius: 99px; padding: 2px 10px; font-size: 12px; font-weight: 700; border: 1px solid; }
+  @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
+  .skeleton { animation: pulse 1.4s ease-in-out infinite; }
   footer {
     color: var(--muted);
     font-size: 11px;
@@ -263,37 +264,58 @@
       </div>
     </div>
 
-    <div style="position:relative"><div id="chart"></div><div id="patternLabel" style="position:absolute;top:10px;left:14px;font-weight:800;font-size:15px;pointer-events:none;z-index:3"></div></div>
+    <div style="position:relative">
+      <div id="chart"></div>
+      <div id="patternLabel" style="position:absolute;top:10px;left:14px;font-weight:800;font-size:15px;pointer-events:none;z-index:3;"></div>
+    </div>
     <div class="meta" id="meta">Loading chart data…</div>
   </section>
 
-  <div class="insights" style="grid-template-columns:repeat(auto-fit,minmax(280px,1fr))">
-    <div class="insight" style="background:#12161f">
-      <div style="display:flex;justify-content:space-between;align-items:center"><h3 style="margin:0">AI Next 1H Bias</h3><span class="chip" id="symChip" style="color:#848e9c;border-color:#232d3b">ZEC / USDT</span></div>
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px">
-        <div class="bigbias skeleton" id="biasBig">Loading…</div>
-        <span class="conf-badge" id="confBadge">–% conf.</span>
+  <div class="insights">
+    <div class="insight">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <h3 style="margin:0" id="biasTitle">AI Next 1H Bias</h3>
+        <span class="chip" id="symChip" style="color:#848e9c;border-color:#232d3b">ZEC / USDT</span>
       </div>
-      <div class="meta" style="display:flex;justify-content:space-between;margin-top:14px"><span>Model Confidence</span><span id="confText">–/100</span></div>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px">
+        <div class="bigbias skeleton" id="biasBig">–</div>
+        <span class="conf-badge" id="confBadge" style="color:#848e9c;border-color:#232d3b">–</span>
+      </div>
+      <div class="meta" style="display:flex;justify-content:space-between;margin-top:14px">
+        <span>Model Confidence</span><span id="confText">–</span>
+      </div>
       <div class="bar"><i id="confBar" style="width:0%"></i></div>
       <div style="display:flex;justify-content:space-between;margin-top:14px;font-size:12px;font-weight:700">
-        <span style="color:#1fd6a0">▲ Bullish <span id="bullPct">–%</span></span>
-        <span style="color:#ff5c85">▼ Bearish <span id="bearPct">–%</span></span>
+        <span style="color:#1fd6a0">▲ Bullish <span id="bullPct">50%</span></span>
+        <span style="color:#ff5c85">▼ Bearish <span id="bearPct">50%</span></span>
       </div>
       <div style="display:flex;height:10px;border-radius:99px;overflow:hidden;margin-top:6px;background:rgba(255,73,118,.55)">
-        <div id="bullBar" style="height:100%;background:#00c087;transition:width .6s;width:50%"></div>
+        <div id="bullBar" style="height:100%;background:rgb(0,192,135);transition:width 0.6s;width:50%;"></div>
       </div>
-      <div class="meta" id="winRate" style="margin-top:8px"></div>
+      <div class="meta" id="winRate" style="margin-top:8px">🏆 Win rate: သင်ခန်းစာ စုနေဆဲ</div>
     </div>
-    <div class="insight" style="background:#12161f">
-      <div style="display:flex;justify-content:space-between;align-items:center"><h3 style="margin:0">Predicted Candle Target</h3><span class="chip" style="color:#f7c066;border-color:rgba(245,176,65,.3);background:rgba(245,176,65,.1)">▢ Ghost</span></div>
-      <div class="ohlc-grid" id="predOhlc" style="margin-top:12px"></div>
+
+    <div class="insight">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <h3 style="margin:0">Predicted Candle Target</h3>
+        <span class="chip" style="color:#f7c066;border-color:rgba(245,176,65,.3);background:rgba(245,176,65,.1)">▢ Ghost</span>
+      </div>
+      <div class="ohlc-grid" id="predOhlc">
+        <div class="ohlc-item"><span>OPEN</span><b>–</b></div>
+        <div class="ohlc-item"><span>HIGH</span><b>–</b></div>
+        <div class="ohlc-item"><span>LOW</span><b>–</b></div>
+        <div class="ohlc-item"><span>CLOSE</span><b>–</b></div>
+      </div>
       <div class="meta" id="predNet" style="margin-top:8px"></div>
     </div>
-    <div class="insight" style="background:#12161f">
-      <div style="display:flex;justify-content:space-between;align-items:center"><h3 style="margin:0">Agent Reasoning</h3><span class="meta" id="updatedAt"></span></div>
+
+    <div class="insight">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <h3 style="margin:0">Agent Reasoning</h3>
+        <span class="meta" id="updatedAt" style="margin:0">–</span>
+      </div>
       <div class="chips">
-        <span class="chip" id="pattern" style="color:#7dd3fc;border-color:rgba(56,189,248,.25);background:rgba(56,189,248,.1)">Pattern: –</span>
+        <span class="chip" id="pattern" style="color:#7dd3fc;border-color:rgba(56,189,248,.25);background:rgba(56,189,248,.1)">Pattern: —</span>
         <span class="chip" id="resChip" style="color:#ff7a9b;border-color:rgba(255,73,118,.25);background:rgba(255,73,118,.1)">↑ R: –</span>
         <span class="chip" id="supChip" style="color:#4ae8b8;border-color:rgba(0,192,135,.25);background:rgba(0,192,135,.1)">↓ S: –</span>
       </div>
@@ -302,7 +324,7 @@
   </div>
 
   <footer>
-    အရောင်ဖျော့ (အဝါဘောင်) = AI ခန့်မှန်း Ghost candle · အရောင်ထင်း = Real candle (live)<br>
+    အရောင်ဖျော့ (အပြာဘောင်) = AI ခန့်မှန်း Ghost candle · အရောင်ထင်း = Real candle (live)<br>
     Analysis သက်သက်၊ trade signal မဟုတ်၊ အမြတ်အာမခံမဟုတ်
   </footer>
 </div>
@@ -326,14 +348,6 @@ tabs.querySelectorAll('button').forEach(b => b.onclick = () => {
   start();
 });
 
-document.getElementById('tfTabs').addEventListener('click', (e) => {
-  const b = e.target.closest('button'); if (!b || tf === b.dataset.tf) return;
-  tf = b.dataset.tf;
-  document.querySelectorAll('#tfTabs button').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.tf === tf)));
-  document.querySelector('.tf').textContent = tf === '1h' ? '1H' : '15m';
-  document.getElementById('predict').textContent = 'Predict Next ' + (tf === '1h' ? '1H' : '15m');
-  start();
-});
 function makeChart() {
   const el = document.getElementById('chart');
   el.innerHTML = '';
@@ -352,7 +366,6 @@ function makeChart() {
     wickUpColor: '#0ecb81', wickDownColor: '#f6465d',
   });
 
-  // Volume Scale Bug ရှင်းထားပြီး (Price scale ပေါ် ဂဏန်းမပေါ်စေရန်)
   volumeSeries = chart.addHistogramSeries({
     priceFormat: { type: 'volume' },
     priceScaleId: '',
@@ -362,58 +375,19 @@ function makeChart() {
   volumeSeries.priceScale().applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
 
   ghostSeries = chart.addCandlestickSeries({
-    upColor: 'rgba(56,189,248,0.10)', downColor: 'rgba(56,189,248,0.10)',
+    upColor: 'rgba(56,189,248,0.12)', downColor: 'rgba(56,189,248,0.12)',
     borderUpColor: '#38bdf8', borderDownColor: '#38bdf8', borderVisible: true,
     wickUpColor: '#38bdf8', wickDownColor: '#38bdf8',
   });
-  emaSeries = chart.addLineSeries({ color: '#f5b041', lineWidth: 2, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
+
+  emaSeries = chart.addLineSeries({
+    color: '#f5b041', lineWidth: 2,
+    priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false
+  });
 
   new ResizeObserver(() => chart.applyOptions({ width: el.clientWidth, height: el.clientHeight })).observe(el);
 }
 
-async function loadData() {
-  const btn = document.getElementById('predict');
-  btn.disabled = true;
-  try {
-    const d = await (await fetch('/api/ghost-public?symbol=' + symbol + '&tf=' + tf)).json();
-    if (d.ok === false) throw new Error(d.error);
-    data = d;
-
-    const bars = d.candles.map(toBar);
-    if (d.forming) bars.push(toBar(d.forming));
-    mainSeries.setData(bars);
-
-    volumeSeries.setData(bars.map((b, i) => ({
-      time: b.time,
-      value: (i < d.candles.length ? d.candles[i] : d.forming)?.v ?? 0,
-      color: b.close >= b.open ? 'rgba(14,203,129,0.35)' : 'rgba(246,70,93,0.35)'
-    })));
-
-    // Ghost candle ကို နောက်ဆုံး Real candle ရဲ့ ကပ်ရက် +15m နေရာမှာ အတိအကျပြမယ်
-    const g = d.prediction.predicted_candle;
-    const lastRealTime = bars.length ? bars[bars.length - 1].time : g.time;
-    const ghostTime = Math.max(g.time, lastRealTime + (tf === '1h' ? 3600 : 900));
-    ghostSeries.setData([{ time: ghostTime, open: g.open, high: g.high, low: g.low, close: g.close }]);
-
-    // EMA21 gold line + Resistance/Support dashed lines + pattern label (owner screenshot style)
-    const k = 2 / 22; let ema = bars[0].close;
-    emaSeries.setData(bars.map((b) => { ema = b.close * k + ema * (1 - k); return { time: b.time, value: ema }; }));
-    const det = detectPattern(d.candles.slice(-42));
-    priceLines.forEach((pl) => mainSeries.removePriceLine(pl)); priceLines = [];
-    priceLines.push(mainSeries.createPriceLine({ price: det.resistance, color: '#f5b041', lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: 'Resistance' }));
-    priceLines.push(mainSeries.createPriceLine({ price: det.support, color: '#38bdf8', lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: 'Support' }));
-    const pl = document.getElementById('patternLabel');
-    pl.textContent = det.pattern ? det.pattern.name : '';
-    pl.style.color = det.pattern?.kind === 'bull' ? '#0ecb81' : det.pattern?.kind === 'bear' ? '#f6465d' : '#848e9c';
-    chart.timeScale().applyOptions({ rightOffset: 7, barSpacing: 9 });
-    chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, bars.length - 52), to: bars.length + 7 });
-    renderHead(d.forming?.c, det);
-  } finally {
-    btn.disabled = false;
-  }
-}
-
-// Pattern detection ported from owner's live-pattern-chart.html
 function detectPattern(view) {
   const highs = [], lows = [];
   for (let i = 2; i < view.length - 2; i++) {
@@ -453,6 +427,49 @@ function detectPattern(view) {
   };
 }
 
+async function loadData() {
+  const btn = document.getElementById('predict');
+  btn.disabled = true;
+  try {
+    const d = await (await fetch('/api/ghost-public?symbol=' + symbol + '&tf=' + tf)).json();
+    if (d.ok === false) throw new Error(d.error);
+    data = d;
+
+    const bars = d.candles.map(toBar);
+    if (d.forming) bars.push(toBar(d.forming));
+    mainSeries.setData(bars);
+
+    volumeSeries.setData(bars.map((b, i) => ({
+      time: b.time,
+      value: (i < d.candles.length ? d.candles[i] : d.forming)?.v ?? 0,
+      color: b.close >= b.open ? 'rgba(14,203,129,0.35)' : 'rgba(246,70,93,0.35)'
+    })));
+
+    const g = d.prediction.predicted_candle;
+    const lastRealTime = bars.length ? bars[bars.length - 1].time : g.time;
+    const ghostTime = Math.max(g.time, lastRealTime + (tf === '1h' ? 3600 : 900));
+    ghostSeries.setData([{ time: ghostTime, open: g.open, high: g.high, low: g.low, close: g.close }]);
+
+    const k = 2 / 22; let ema = bars[0].close;
+    emaSeries.setData(bars.map((b) => { ema = b.close * k + ema * (1 - k); return { time: b.time, value: ema }; }));
+
+    const det = detectPattern(d.candles.slice(-42));
+    priceLines.forEach((pl) => mainSeries.removePriceLine(pl)); priceLines = [];
+    priceLines.push(mainSeries.createPriceLine({ price: det.resistance, color: '#f5b041', lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: 'Resistance' }));
+    priceLines.push(mainSeries.createPriceLine({ price: det.support, color: '#38bdf8', lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: 'Support' }));
+
+    const pl = document.getElementById('patternLabel');
+    pl.textContent = det.pattern ? det.pattern.name : '';
+    pl.style.color = det.pattern?.kind === 'bull' ? '#0ecb81' : det.pattern?.kind === 'bear' ? '#f6465d' : '#848e9c';
+
+    chart.timeScale().applyOptions({ rightOffset: 7, barSpacing: 9 });
+    chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, bars.length - 52), to: bars.length + 7 });
+    renderHead(d.forming?.c, det);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
 function renderHead(price, det) {
   const p = data.prediction;
   document.getElementById('symName').textContent = symbol.replace('USDT', ' / USDT');
@@ -476,6 +493,7 @@ function renderHead(price, det) {
   bb.textContent = p.bias.toUpperCase() + (p.bias === 'Bullish' ? ' ↗' : p.bias === 'Bearish' ? ' ↘' : ' →');
   bb.style.color = col;
   document.getElementById('confText').textContent = p.confidence + '/100';
+
   const theme = p.bias === 'Bullish' ? ['#1fd6a0','rgba(0,192,135,.15)','rgba(0,192,135,.3)','linear-gradient(90deg,#00c087,#4ae8b8)']
     : p.bias === 'Bearish' ? ['#ff5c85','rgba(255,73,118,.15)','rgba(255,73,118,.3)','linear-gradient(90deg,#ff4976,#f5b041)']
     : ['#f7c066','rgba(245,176,65,.15)','rgba(245,176,65,.3)','linear-gradient(90deg,#f5b041,#9aa5b4)'];
@@ -483,14 +501,16 @@ function renderHead(price, det) {
   badge.textContent = p.confidence + '% conf.';
   badge.style.color = theme[0]; badge.style.background = theme[1]; badge.style.borderColor = theme[2];
   document.getElementById('confBar').style.background = theme[3];
+
   const bull = p.bias === 'Bullish' ? p.confidence : p.bias === 'Bearish' ? 100 - p.confidence : 50;
   document.getElementById('bullPct').textContent = bull + '%';
   document.getElementById('bearPct').textContent = (100 - bull) + '%';
   document.getElementById('bullBar').style.width = bull + '%';
-  const ls = data.lesson || {};
-  document.getElementById('winRate').textContent = ls.samples
-    ? '🏆 Win rate: ' + Math.round(ls.hits / ls.samples * 100) + '% (' + ls.hits + '/' + ls.samples + ' မှန်)'
+
+  document.getElementById('winRate').textContent = lesson.samples
+    ? '🏆 Win rate: ' + Math.round(lesson.hits / lesson.samples * 100) + '% (' + lesson.hits + '/' + lesson.samples + ' မှန်)'
     : '🏆 Win rate: သင်ခန်းစာ စုနေဆဲ';
+
   document.getElementById('symChip').textContent = symbol.replace('USDT', ' / USDT');
   document.getElementById('updatedAt').textContent = hm(Date.now()) + ' MMT';
   document.getElementById('confBar').style.width = p.confidence + '%';
@@ -505,11 +525,12 @@ function renderHead(price, det) {
   const net = (g.close - g.open) / g.open * 100;
   document.getElementById('predNet').innerHTML = `Estimated Move: <b style="color:${net >= 0 ? '#0ecb81' : '#f6465d'}">${net >= 0 ? '+' : ''}${net.toFixed(2)}%</b>`;
   document.getElementById('reason').textContent = p.reason || '–';
-  det = det || detectPattern(data.candles.slice(-42));
-  const patEl = document.getElementById('pattern');
-  patEl.textContent = 'Pattern: ' + (det.pattern ? det.pattern.name : '—');
-  document.getElementById('resChip').textContent = '↑ R: ' + pf(det.resistance);
-  document.getElementById('supChip').textContent = '↓ S: ' + pf(det.support);
+
+  if (det) {
+    document.getElementById('pattern').textContent = 'Pattern: ' + (det.pattern ? det.pattern.name : '—');
+    document.getElementById('resChip').textContent = '↑ R: ' + pf(det.resistance);
+    document.getElementById('supChip').textContent = '↓ S: ' + pf(det.support);
+  }
 }
 
 function connectWs() {
@@ -565,8 +586,18 @@ async function start() {
   }
 }
 
+document.getElementById('tfTabs').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b || tf === b.dataset.tf) return;
+  tf = b.dataset.tf;
+  document.querySelectorAll('#tfTabs button').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.tf === tf)));
+  document.querySelector('.tf').textContent = tf === '1h' ? '1H' : '15m';
+  document.getElementById('predict').textContent = 'Predict Next ' + (tf === '1h' ? '1H' : '15m');
+  document.getElementById('biasTitle').textContent = 'AI Next ' + (tf === '1h' ? '1H' : '15m') + ' Bias';
+  start();
+});
 document.getElementById('predict').onclick = () => start();
 
+// Countdown + Binance public fallback poll (VPS/AI ဝန်မပိစေရန် 10s ကျော်မှသာ ခေါ်မည်)
 setInterval(() => {
   if (!data) return;
   const end = data.prediction.predicted_candle.time * 1000 + (tf === '1h' ? 3600000 : 900000);
@@ -577,12 +608,16 @@ setInterval(() => {
   if (el) el.textContent = mm + ':' + ss;
 
   if (Date.now() - lastTick > 10000 && document.visibilityState === 'visible') {
-    fetch('/api/ghost-public?symbol=' + symbol + '&tf=' + tf).then(r => r.json()).then(d => {
-      if (d.forming && mainSeries) {
-        mainSeries.update(toBar(d.forming));
-        document.getElementById('livePrice').textContent = pf(d.forming.c);
-      }
-    }).catch(() => {});
+    fetch(`https://fapi.binance.com/fapi/v1/klines?symbol=${symbol}&interval=${tf}&limit=1`)
+      .then(r => r.json())
+      .then(arr => {
+        const k = arr?.[0];
+        if (k && mainSeries) {
+          const bar = { time: Math.floor(k[0] / 1000), open: +k[1], high: +k[2], low: +k[3], close: +k[4] };
+          mainSeries.update(bar);
+          document.getElementById('livePrice').textContent = pf(bar.close);
+        }
+      }).catch(() => {});
   }
 }, 1000);
 
