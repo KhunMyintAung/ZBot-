@@ -471,7 +471,7 @@ async function loadData() {
       mainSeries.setMarkers(d.graded.filter(g => g.time >= t0).map(g => ({
         time: g.time, position: g.bias === 'Bullish' ? 'belowBar' : 'aboveBar',
         color: g.hit ? '#0ecb81' : '#f6465d', shape: g.bias === 'Bullish' ? 'arrowUp' : 'arrowDown',
-        text: (g.hit ? '✓' : '✗') + g.confidence,
+        text: g.hit ? '✓' : '✗',
       })).sort((a, b) => a.time - b.time));
     }
     chart.timeScale().applyOptions({ rightOffset: 7, barSpacing: 9 });
