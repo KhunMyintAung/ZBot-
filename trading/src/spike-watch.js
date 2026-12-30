@@ -26,7 +26,7 @@ async function positionSymbols(cfg) {
       { headers: { 'X-MBX-APIKEY': cfg.apiKey }, signal: AbortSignal.timeout(15000) });
     if (!r.ok) return [];
     const d = await r.json();
-    return (d.positions || []).filter(p => Math.abs(+p.positionAmt) > 0).map(p => p.symbol);
+    return (d.positions || []).filter(p => Math.abs(+p.notional) >= 100).map(p => p.symbol); // dust positions မပါ
   } catch { return []; }
 }
 
@@ -35,7 +35,7 @@ export function spikeCheck(hist, symbol, price, now) {
   const p5 = at(5 * 60e3), p15 = at(15 * 60e3);
   const ch5 = p5 ? (price / p5 - 1) * 100 : 0;
   const ch15 = p15 ? (price / p15 - 1) * 100 : 0;
-  const lim5 = MAJORS.has(symbol) ? 2 : 3.5;
+  const lim5 = MAJORS.has(symbol) ? 2 : 5;
   if (Math.abs(ch5) >= lim5) return { window: '5m', ch: ch5 };
   if (Math.abs(ch15) >= 6) return { window: '15m', ch: ch15 };
   return null;
@@ -60,7 +60,7 @@ async function main() {
     if (!hit) continue;
     const dir = hit.ch > 0 ? 'up' : 'down';
     const key = `${row.symbol}:${dir}`;
-    if (now - (state.alerted[key] || 0) < 30 * 60e3) continue;
+    if (now - (state.alerted[key] || 0) < 2 * 3600e3) continue;
     state.alerted[key] = now;
     const coin = row.symbol.replace(/USDT$|USDC$/, '');
     let brainLine = '';
