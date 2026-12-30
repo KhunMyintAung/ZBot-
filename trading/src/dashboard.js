@@ -27,20 +27,32 @@ async function ghostData(symbol, tf = '1h') {
   const hit = ghostCache.get(symbol + tf);
   if (hit && Date.now() - hit.at < 800) return hit.data;
   let source = (process.env.GHOST_DATA_SOURCE ?? 'live').toLowerCase() === 'testnet' ? 'testnet' : 'live';
+  // 1 month of candles (owner: chart/signals disappearing, download ~1 month).
+  // 1h: 720 bars. 15m: 2880 bars via pagination. Cached 60s; WS keeps live.
+  const want = tf === '1h' ? 721 : 2881;
+  const fetchMonth = async (src) => {
+    const ex = new Binance({ ...cfg, market: 'futures', mode: 'paper', paperDataSource: src });
+    const out = []; let endTime;
+    while (out.length < want) {
+      const rows = await ex.klines(symbol, tf, { limit: Math.min(1500, want - out.length), endTime });
+      if (!rows.length) break;
+      out.unshift(...rows); endTime = rows[0].t - 1;
+      if (rows.length < 2) break;
+    }
+    return out;
+  };
   let raw;
-  try {
-    raw = await new Binance({ ...cfg, market: 'futures', mode: 'paper', paperDataSource: source }).klines(symbol, tf, { limit: 61 });
-  } catch (e) {
-    if (source !== 'live') throw e;
-    source = 'testnet';
-    raw = await new Binance({ ...cfg, market: 'futures', mode: 'paper', paperDataSource: source }).klines(symbol, tf, { limit: 61 });
+  if (hit?.raw && Date.now() - hit.rawAt < 60000) { raw = hit.raw; source = hit.data.source; }
+  else {
+    try { raw = await fetchMonth(source); }
+    catch (e) { if (source !== 'live') throw e; source = 'testnet'; raw = await fetchMonth(source); }
   }
   const forming = raw.at(-1)?.closeT >= Date.now() ? raw.at(-1) : null;
   const ks = raw.filter((k) => k.closeT < Date.now());
   let records = [];
   try { records = JSON.parse(fs.readFileSync(path.join(STATE_DIR, 'ghost-history.json'), 'utf8')).records ?? []; } catch { /* none yet */ }
   const lesson = ghostLessons(records, tf)[symbol];
-  const candles = ks.slice(-50);
+  const candles = ks; const predCandles = ks.slice(-50);
   const closes = ks.map((k) => k.c);
   const e9 = ema(closes, 9), e21 = ema(closes, 21);
   // Prefer the recorded AI prediction for the candle now forming.
@@ -49,11 +61,11 @@ async function ghostData(symbol, tf = '1h') {
     : null;
   const data = {
     symbol, tf, source, lesson, forming,
-    prediction: recorded ?? { ...predictGhostCandle(candles, lesson, tf === '1h' ? 3600000 : 900000), engine: 'quant' },
-    candles: candles.map((k, i) => ({ ...k, e9: e9[ks.length - 50 + i], e21: e21[ks.length - 50 + i] })),
-    graded: records.filter((r) => r.symbol === symbol && (r.tf ?? '15m') === tf && r.actual).slice(-5),
+    prediction: recorded ?? { ...predictGhostCandle(predCandles, lesson, tf === '1h' ? 3600000 : 900000), engine: 'quant' },
+    candles: candles.map((k, i) => ({ ...k, e9: e9[i], e21: e21[i] })),
+    graded: records.filter((r) => r.symbol === symbol && (r.tf ?? '15m') === tf && r.actual).map((r) => ({ time: r.pred.predicted_candle.time, bias: r.pred.bias, confidence: r.pred.confidence, hit: r.hit })),
   };
-  ghostCache.set(symbol + tf, { at: Date.now(), data });
+  ghostCache.set(symbol + tf, { at: Date.now(), raw, rawAt: hit?.raw && raw === hit.raw ? hit.rawAt : Date.now(), data });
   return data;
 }
 import {

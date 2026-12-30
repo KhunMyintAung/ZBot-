@@ -465,7 +465,19 @@ async function loadData() {
     pl.textContent = det.pattern ? det.pattern.name : '';
     pl.style.color = det.pattern?.kind === 'bull' ? '#0ecb81' : det.pattern?.kind === 'bear' ? '#f6465d' : '#848e9c';
 
+    if (d.graded?.length && mainSeries.setMarkers) {
+      const t0 = bars[0].time;
+      mainSeries.setMarkers(d.graded.filter(g => g.time >= t0).map(g => ({
+        time: g.time, position: g.bias === 'Bullish' ? 'belowBar' : 'aboveBar',
+        color: g.hit ? '#0ecb81' : '#f6465d', shape: g.bias === 'Bullish' ? 'arrowUp' : 'arrowDown',
+        text: (g.hit ? '✓' : '✗') + g.confidence,
+      })).sort((a, b) => a.time - b.time));
+    }
     chart.timeScale().applyOptions({ rightOffset: 7, barSpacing: 9 });
+    if (!window.__ghostRanged || window.__ghostRanged !== symbol + tf) {
+      window.__ghostRanged = symbol + tf;
+      chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, bars.length - 90), to: bars.length + 7 });
+    }
     chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, bars.length - 52), to: bars.length + 7 });
     renderHead(d.forming?.c, det);
   } finally {
