@@ -6,7 +6,8 @@ test('spike thresholds', () => {
   const now = Date.now();
   assert.equal(spikeCheck([[now-6*60e3,100]], 'BTCUSDT', 102.5, now).window, '5m');
   assert.equal(spikeCheck([[now-6*60e3,100]], 'SPXUSDT', 102.5, now), null);
-  assert.equal(spikeCheck([[now-6*60e3,100]], 'SPXUSDT', 104, now).window, '5m');
+  assert.equal(spikeCheck([[now-6*60e3,100]], 'SPXUSDT', 104, now), null);
+  assert.equal(spikeCheck([[now-6*60e3,100]], 'SPXUSDT', 106, now).window, '5m');
   assert.equal(spikeCheck([[now-16*60e3,100],[now-6*60e3,95]], 'SPXUSDT', 93, now).window, '15m');
 });
 test('tech mode pause expiry', () => {
