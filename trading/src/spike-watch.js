@@ -76,7 +76,8 @@ async function main() {
       `${hit.window} အတွင်း ${hit.ch > 0 ? '+' : ''}${hit.ch.toFixed(2)}% · လက်ရှိဈေး ${price}` + brainLine + `\n` +
       `Position ရှိရင် Binance app မှာ ကိုယ်တိုင် စစ်ပါ။ အမြတ်အာမခံ မဟုတ်ပါ။`;
     log('spike', row.symbol, hit.window, hit.ch.toFixed(2) + '%', price);
-    if (DRY) console.log('[dry]', text); else await telegram(cfg, text);
+    // Owner 2026-12-30: spike alerts to Telegram OFF (spam). Chart banner + AI Brain tech-switch only.
+    if (DRY) console.log('[dry]', text);
   }
   fs.mkdirSync(STATE_DIR, { recursive: true });
   fs.writeFileSync(FILE, JSON.stringify(state));
