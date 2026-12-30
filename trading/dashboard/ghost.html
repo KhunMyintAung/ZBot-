@@ -434,6 +434,9 @@ async function loadData() {
     const d = await (await fetch('/api/ghost-public?symbol=' + symbol + '&tf=' + tf)).json();
     if (d.ok === false) throw new Error(d.error);
     data = d;
+    const sb = document.getElementById('spikeBanner');
+    if (d.techMode?.mode === 'VOLATILE_PAUSE') { sb.style.display = 'block'; sb.textContent = '🚀 ရုတ်တရပ် ဈေးလှုပ်ထားပါတယ် — 🧠 AI Brain: ' + (d.techMode.reasonMm || 'Paper entry ခဏရပ်ထားပါတယ်'); }
+    else sb.style.display = 'none';
 
     const bars = d.candles.map(toBar);
     if (d.forming) bars.push(toBar(d.forming));

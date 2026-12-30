@@ -13,6 +13,7 @@ import {
 } from './service.js';
 import { FOREX_SYMBOLS, forexPnl } from './forex.js';
 import { predictGhostCandle, GHOST_SYMBOLS, detectPattern } from './ghost-candle.js';
+import { readTechMode } from './tech-mode.js';
 import { ghostLessons } from './ghost-telegram.js';
 import { ema } from './indicators.js';
 
@@ -297,7 +298,7 @@ export function startDashboard(_cfg, port = 8787) {
         try {
           const data = await ghostData(String(url.searchParams.get('symbol') ?? 'ZECUSDT').toUpperCase(), url.searchParams.get('tf') ?? url.searchParams.get('timeframe') ?? '1h');
           res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store', ...cors });
-          return res.end(JSON.stringify(data));
+          return res.end(JSON.stringify({ ...data, techMode: readTechMode() }));
         } catch (e) { return json(res, 503, { ok: false, error: e.message }, cors); }
       }
 
