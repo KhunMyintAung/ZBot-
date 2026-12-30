@@ -1,0 +1,17 @@
+[Unit]
+Description=ZBot sudden spike watcher + AI Brain tech-switch (Paper only)
+After=network-online.target zbot-http-proxy.service
+Wants=network-online.target zbot-http-proxy.service
+
+[Service]
+Type=oneshot
+User=zbot
+WorkingDirectory=/opt/zbot/trading
+Environment=HTTP_PROXY=http://127.0.0.1:8118
+Environment=HTTPS_PROXY=http://127.0.0.1:8118
+Environment=NO_PROXY=127.0.0.1,localhost
+Environment=NODE_OPTIONS=--use-env-proxy
+ExecStart=/usr/bin/node src/spike-watch.js
+UMask=0077
+NoNewPrivileges=true
+TimeoutStartSec=90

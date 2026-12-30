@@ -10,6 +10,7 @@ import { runForexPaperTick } from './forex.js';
 import { openMm, closeMm, reasonMm, whyMm, sideMm, sideIcon, priceStr, startMm, signalSummaryMm, fmtNum } from './plain.js';
 import { trailStop } from './backtest.js';
 import { fngNow, sentimentBlock } from './fa.js';
+import { readTechMode } from './tech-mode.js';
 import { acquireLock, readControl, pendingCommands, processCommands, recoverCommands } from './control.js';
 import {
   bindAccount, validateFuturesPositions, validatePositionShape, inspectFuturesProtection,
@@ -667,6 +668,8 @@ export async function tick(cfg, ex, rules, state, save) {
     const entryGate = checkDay(state.day, cfg, equity, Date.now(), openRiskOf(cfg, state));
     if (!entryGate.ok) { log(`${s} no new trades: ${entryGate.reason}`); continue; }
     if (readControl().paused) { log(`${s} paused from dashboard: no new trades`); continue; }
+    const techMode = readTechMode();
+    if (techMode.mode === 'VOLATILE_PAUSE') { log(`${s} AI Brain tech VOLATILE_PAUSE until ${new Date(techMode.until).toISOString()}: no new entries (${techMode.reasonMm || ''})`); continue; }
     if (sig && open >= cfg.maxOpen) {
       log(`${s} signal ${sig.side} skipped: ${open}/${cfg.maxOpen} positions open`);
       await skipAlert(c, sig, last, `Trade ${cfg.maxOpen} ခု ပြည့်နေလို့ (တစ်ခု ပိတ်ပြီးမှ ဝင်လို့ရမယ်)`, false);

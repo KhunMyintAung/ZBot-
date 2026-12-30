@@ -1,0 +1,10 @@
+[Unit]
+Description=Run ZBot spike watcher every 2 minutes
+
+[Timer]
+OnCalendar=*:0/2:10
+Persistent=false
+Unit=zbot-spike.service
+
+[Install]
+WantedBy=timers.target
