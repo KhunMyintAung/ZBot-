@@ -246,6 +246,7 @@
     </div>
   </header>
 
+  <div id="spikeBanner" style="display:none;background:#3a2403;border:1px solid #f0b90b;color:#f7c066;border-radius:12px;padding:10px 14px;margin-bottom:12px;font-weight:700"></div>
   <section class="card">
     <div class="head">
       <div class="head-left">
@@ -435,8 +436,8 @@ async function loadData() {
     if (d.ok === false) throw new Error(d.error);
     data = d;
     const sb = document.getElementById('spikeBanner');
-    if (d.techMode?.mode === 'VOLATILE_PAUSE') { sb.style.display = 'block'; sb.textContent = '🚀 ရုတ်တရပ် ဈေးလှုပ်ထားပါတယ် — 🧠 AI Brain: ' + (d.techMode.reasonMm || 'Paper entry ခဏရပ်ထားပါတယ်'); }
-    else sb.style.display = 'none';
+    if (sb && d.techMode?.mode === 'VOLATILE_PAUSE') { sb.style.display = 'block'; sb.textContent = '🚀 ရုတ်တရပ် ဈေးလှုပ်ထားပါတယ် — 🧠 AI Brain: ' + (d.techMode.reasonMm || 'Paper entry ခဏရပ်ထားပါတယ်'); }
+    else if (sb) sb.style.display = 'none';
 
     const bars = d.candles.map(toBar);
     if (d.forming) bars.push(toBar(d.forming));
