@@ -19,7 +19,7 @@ import { aiReviewText } from '../aireview.js';
 import { simpleAnswer } from './simple.js';
 import { chartPng, chartCaption } from '../chartimg.js';
 import { checkListings, listingsText } from './listings.js';
-import { checkNews, newsText, faText } from './news.js';
+import { checkNews, newsText, faText, researchText } from './news.js';
 import { analyzeCoin } from './analysis.js';
 import { addNote, forgetNote, memoryText, learnFromTrades } from './memory.js';
 import { mmkText } from '../mmk.js';
@@ -63,6 +63,7 @@ Commands:
 /mmk – ဒေါ်လာ၊ ဘတ်၊ ရွှေ၊ ဆီ ဈေး (/mmk 100 USD – တွက်ပေး)
 /listings – Binance Coin အသစ် ကြေညာချက်များ
 /news – FA သတင်း (crypto)
+/research – FreeModel နဲ့ သတင်း research (/research BTC ETF)
 /fa – Fear & Greed + US သတင်းပွဲ ပြက္ခဒိန်
 /analyze SOL – Coin ခွဲခြမ်းစိတ်ဖြာ (Chart + TA + FA)၊ ပြီးရင် Channel ကို ပို့လို့ရ
 /long SOL [SL] [TP] – Long ဖွင့် (SL/TP မထည့်ရင် Bot တွက်)
@@ -136,7 +137,7 @@ function friendlyError(e) {
 }
 
 // Keys can be added from the dashboard. The agent restarts itself (systemd starts it again) when they change.
-const KEY_NAMES = ['TELEGRAM_BOT_TOKEN', 'TELEGRAM_CHAT_ID', 'ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'OPENAI_MODEL', 'OPENROUTER_API_KEY', 'OPENROUTER_MODEL', 'XAI_API_KEY', 'GROK_MODEL', 'TINYFISH_API_KEY', 'AGENT_MODEL', 'AGENT_EFFORT'];
+const KEY_NAMES = ['TELEGRAM_BOT_TOKEN', 'TELEGRAM_CHAT_ID', 'ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'OPENAI_MODEL', 'OPENROUTER_API_KEY', 'OPENROUTER_MODEL', 'XAI_API_KEY', 'GROK_MODEL', 'TINYFISH_API_KEY', 'FREEMODEL_API_KEY', 'FREEMODEL_MODEL', 'AGENT_MODEL', 'AGENT_EFFORT'];
 const keyPrint = () => KEY_NAMES.map((k) => (process.env[k] ?? '').trim()).join('\u0000');
 
 export async function runAgent() {
@@ -300,6 +301,11 @@ export async function runAgent() {
       case '/forget': try { forgetNote(text.split(/\s+/)[1]); return tg.send(chatId, 'ဖျက်ပြီးပါပြီ။'); } catch (e) { return tg.send(chatId, `⚠️ ${e.message}`); }
       case '/listings': return tg.send(chatId, await listingsText());
       case '/news': return tg.send(chatId, await newsText());
+      case '/research': {
+        const q = text.replace(/^\/research(@\S+)?\s*/i, '').trim();
+        await tg.typing(chatId);
+        try { return await tg.send(chatId, await researchText(q)); } catch (e) { return tg.send(chatId, `⚠️ Research: ${e.message}`); }
+      }
       case '/fa': return tg.send(chatId, await faText());
       case '/analyze': case '/ta': {
         const arg = text.split(/\s+/)[1];

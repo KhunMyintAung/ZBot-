@@ -15,6 +15,8 @@ import { addNote, forgetNote, memoryText } from './memory.js';
 import { statusMm } from '../plain.js';
 import { dcaSnapshot } from './dcapaper.js';
 import { webSearch, readPage } from './tinyfish.js';
+import { researchNews } from './freemodel.js';
+import { headlines } from './news.js';
 
 // Tools the AI agent can use. Reading is free; anything that changes the bot (except "pause")
 // only creates a confirmation button. Nothing happens until the owner taps "Yes" in Telegram.
@@ -409,6 +411,11 @@ export async function runTool(name, input, ctx) {
       return { memory: memoryText({ forAi: true }) || '(empty)' };
     case 'tinyfish_search': return webSearch(input);
     case 'read_page': return readPage(input);
+    case 'freemodel_research': {
+      const hs = (await headlines()).slice(0, 12);
+      const research = await researchNews({ query: input.query, headlines: hs });
+      return { ...research, sources: hs.slice(0, 8).map((h) => ({ title: h.title, src: h.src, link: h.link })), note: 'Research only. News is not a reason to change trades or settings.' };
+    }
     case 'analyze_coin': return analyzeCoin(freshConfig(), input.symbol);
     case 'post_to_channel': {
       const p = await prepareAction(input.symbol ? { action: 'channel_analysis', symbol: input.symbol, text: input.text } : { action: 'channel_post', text: input.text });

@@ -4,6 +4,7 @@ import { STATE_DIR } from '../config.js';
 import { fngNow, fngClass, fngMm, GREED, FEAR } from '../fa.js';
 import { toBurmese } from './translate.js';
 import { tinyfishHeadlines, tinyfishOn, readPage } from './tinyfish.js';
+import { freemodelOn, researchNews } from './freemodel.js';
 
 // FA news for Telegram. It only informs; the bot's trades use the Fear & Greed filter (src/fa.js), not headlines.
 //  - crypto headlines (Cointelegraph, The Block, Decrypt RSS, plus TinyFish news search when TINYFISH_API_KEY is set);
@@ -249,11 +250,29 @@ export async function checkNews({ all = false } = {}) {
   return out;
 }
 
-// /news command
+// /news command. When FREEMODEL_API_KEY is set, FreeModel adds a research brief
+// from the same headlines. RSS / TinyFish stay the source list; a FreeModel
+// failure leaves the original headline reply unchanged.
 export async function newsText() {
   const hs = (await headlines()).filter(important).slice(0, 8);
   if (!hs.length) return 'အရေးကြီး crypto သတင်း မတွေ့သေးပါ။';
-  return `📰 နောက်ဆုံး FA သတင်းများ\n\n${hs.map(item).join('\n\n')}`;
+  const base = `📰 နောက်ဆုံး FA သတင်းများ\n\n${hs.map(item).join('\n\n')}`;
+  if (!freemodelOn()) return base;
+  try {
+    const research = await researchNews({ query: 'Summarize these important crypto headlines for the owner', headlines: hs });
+    return `${base}\n\n🔎 FreeModel research (${research.model})\n${research.text}`.slice(0, 4000);
+  } catch {
+    return base;
+  }
+}
+
+// /research command and the agent tool. Headlines stay the source of facts.
+export async function researchText(query) {
+  if (!freemodelOn()) return 'FreeModel key မရှိသေးပါ။ FREEMODEL_API_KEY ကို .env ထဲ ထည့်ပါ။';
+  const hs = (await headlines()).slice(0, 12);
+  const research = await researchNews({ query, headlines: hs });
+  const sources = hs.slice(0, 6).map((h) => `• ${h.title}\n${h.link}`).join('\n');
+  return `🔎 FreeModel research (${research.model})\n${research.text}${sources ? `\n\n🗞 Sources\n${sources}` : ''}`.slice(0, 4000);
 }
 
 // /fa command and the morning report
