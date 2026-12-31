@@ -1,4 +1,4 @@
-// Opportunity scanner: after each closed 4h candle, run the bot's own strategy on the most traded
+// Opportunity scanner: after each closed entry candle (1h), run the bot's own strategy on the most traded
 // Binance Futures coins that the bot does NOT trade, and tell the owner when one gives a signal.
 // ALERTS ONLY (owner's choice): the backtest showed that trading more coins automatically made results
 // worse (4 coins +300% / 12 coins +167% / 20 coins +87%), so nothing here opens a position.
@@ -28,7 +28,7 @@ async function topCoins(n, exclude) {
   const [info, tick] = await Promise.all([getJson('/fapi/v1/exchangeInfo'), getJson('/fapi/v1/ticker/24hr')]);
   const crypto = new Set(info.symbols.filter((s) => s.underlyingType === 'COIN' && s.contractType === 'PERPETUAL' && s.status === 'TRADING').map((s) => s.symbol));
   return tick
-    .filter((t) => crypto.has(t.symbol) && /USDT$/.test(t.symbol) && !SKIP.test(t.symbol) && !exclude.includes(t.symbol))
+    .filter((t) => crypto.has(t.symbol) && /USDT$/.test(t.symbol) && !SKIP.test(t.symbol) && !exclude.includes(t.symbol) && Number(t.quoteVolume) >= 20e6)
     .sort((a, b) => Number(b.quoteVolume) - Number(a.quoteVolume))
     .slice(0, n)
     .map((t) => t.symbol);
@@ -58,13 +58,27 @@ export async function scanOpportunities(cfg, { force = false } = {}) {
       if (ks.length < 260) continue; // too new to judge
       const x = prepare(ks);
       const i = ks.length - 1;
-      const sig = signalAt(cfg.strategy, x, i, { ...cfg, symbol: s });
+      let analysisBias = null;
+      if (cfg.strategy === 'breakout1h') {
+        const aKs = await ex.closedKlines(s, cfg.analysisInterval ?? '4h', 400);
+        const ax = prepare(aKs);
+        const ai = aKs.length - 1;
+        analysisBias = aKs[ai].c > ax.ema200[ai] ? 'long' : aKs[ai].c < ax.ema200[ai] ? 'short' : null;
+      }
+      const sig = signalAt(cfg.strategy, x, i, { ...cfg, symbol: s, analysisBias });
       if (!sig) continue;
       if (cfg.faFilter && sentimentBlock(sig.side, fng)) continue;
       // same coin + same direction again within 24h = the same idea, don't repeat it
       const prev = st.seen[s];
       if (!force && prev && prev.side === sig.side && ks[i].t - prev.t < 24 * 3600e3) continue;
       const entry = ks[i].c, d = sig.side === 'long' ? 1 : -1;
+      // Sanity: wild coins (huge ATR) gave absurd SL/TP (e.g. MAGMA SL -18%).
+      const stopPct = sig.stopDist / entry;
+      if (!(stopPct >= 0.003 && stopPct <= 0.06)) continue;
+      const barMove = Math.abs(ks[i].c - ks[i].o) / ks[i].o;
+      if (barMove > 0.12) continue; // already pumped/dumped this candle: chasing
+      const volAvg = ks.slice(i - 20, i).reduce((a, k) => a + k.v, 0) / 20;
+      if (ks[i].v < volAvg * 0.8) continue; // breakout without volume
       out.push({ symbol: s, sig, entry, sl: entry - d * sig.stopDist, tp2: entry + d * 2 * sig.stopDist, t: ks[i].t });
     } catch { /* one coin failing must not stop the scan */ }
   }

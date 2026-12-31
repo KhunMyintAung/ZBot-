@@ -31,6 +31,10 @@ test('config caps: risk max 1, daily max 2, leverage default 1, breakout4h paper
   delete process.env.DAILY_LOSS_PCT;
   assert.throws(() => loadConfig({ strategy: 'breakout4h', interval: '5m' }), /INTERVAL=4h/);
   assert.equal(loadConfig({ strategy: 'breakout4h', interval: '4h' }).strategy, 'breakout4h');
+  assert.throws(() => loadConfig({ strategy: 'breakout1h', interval: '4h' }), /INTERVAL=1h/);
+  const c1 = loadConfig({ strategy: 'breakout1h', interval: '1h' });
+  assert.equal(c1.analysisInterval, '4h');
+  assert.throws(() => loadConfig({ strategy: 'breakout1h', interval: '1h', mode: 'live' }), /paper-only/);
 });
 
 test('total open risk + daily projected budget is the smallest room', () => {
@@ -86,6 +90,22 @@ test('breakout4h: Donchian20 excludes signal candle, ATR stop, 10-candle exit tr
   // trigger is prior-10 low (102); close 101 < 102 crosses.
   assert.deepEqual(channelExitAt(x, 42, 'long'), { trigger: 102, why: 'EXIT10' });
   assert.equal(channelExitAt(x, 41, 'long'), null);
+});
+
+test('breakout1h: volume>=1.5x and 4H analysis bias must align', () => {
+  const ks = [];
+  for (let i = 0; i < 230; i++) ks.push(candle(i * 3600e3, 100, 101, 99, 100));
+  ks.push(candle(230 * 3600e3, 100, 103, 100, 102));
+  const x = prepare(ks);
+  x.v = x.v.map(() => 100);
+  assert.equal(signalAt('breakout1h', x, 230, { allowShort: true, feePct: 0.05, analysisBias: 'long' }), null);
+  x.v[230] = 200;
+  assert.equal(signalAt('breakout1h', x, 230, { allowShort: true, feePct: 0.05, analysisBias: 'short' }), null);
+  const sig = signalAt('breakout1h', x, 230, { allowShort: true, feePct: 0.05, analysisBias: 'long' });
+  assert.equal(sig.side, 'long');
+  assert.match(sig.reason, /1H close above prior-20 high.*volume>=1.5x.*4H analysis bias long/);
+  assert.equal(sig.stopDist, 3 * x.atr[230]);
+  assert.equal(sig.tpDist, 2 * sig.stopDist);
 });
 
 test('reverse signals: future Long flips to Short, exit trigger flips, paper-only config', () => {

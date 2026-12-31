@@ -123,12 +123,13 @@ export async function runForexPaperTick(cfg = {}) {
   if (cfg.mode && cfg.mode !== 'paper') throw new Error('Forex paper trading is only available with MODE=paper');
   const startEquity = cfg.forexPaperBalance ?? 1000;
   const interval = cfg.forexInterval ?? '5m';
-  const strategy = cfg.forexStrategy ?? 'combo'; // crypto STRATEGY=breakout4h must not leak into Forex 5m
+  const strategy = cfg.forexStrategy ?? 'combo'; // crypto Donchian breakout must not leak into Forex
   const riskPct = cfg.riskPct ?? 0.5;
   const maxOpen = cfg.maxOpen ?? 4;
   const maxTradesDay = cfg.maxTradesPerDay ?? 5;
   const dailyLossPct = Math.min(cfg.dailyLossPct ?? 2, 2);
   const symbols = cfg.forexSymbols?.length ? FOREX_SYMBOLS.filter((d) => cfg.forexSymbols.includes(d.symbol)) : FOREX_SYMBOLS;
+  const entrySymbols = cfg.forexEntrySymbols?.length ? cfg.forexEntrySymbols : symbols.map((d) => d.symbol);
   const state = loadState(startEquity);
   const save = () => writeJsonAtomic(stateFile, state);
   checkDay(state.day, { dailyLossPct, maxTradesPerDay: maxTradesDay }, state.paperEquity, Date.now());
@@ -163,18 +164,22 @@ export async function runForexPaperTick(cfg = {}) {
     const x = prepare(market.candles);
     const i = market.candles.length - 1;
     const pos = state.positions[market.symbol];
-    const sig = pos ? null : signalAt(strategy, x, i, {
+    const analysisOnly = !pos && !entrySymbols.includes(market.symbol);
+    const sig = pos || analysisOnly ? null : signalAt(strategy, x, i, {
       allowShort: true,
-      reverseSignals: cfg.reverseSignals ?? false,
+      reverseSignals: (cfg.reverseSignals || cfg.reverseForexSignals) ?? false,
       feePct: 0.01,
       minRR: 1.5,
       minRRMeanrev: 1.0,
       trend: cfg.trend ?? { slAtr: 1.5, tpAtr: 3, adxMin: 0, slope: false, exit: 'trail', trailAtr: 3 },
+      // Pattern entries must respect the EMA200 filter config; without this
+      // they defaulted to ema:false and could enter counter-trend.
+      pattern: cfg.pattern ?? { mode: 'bias', ema: true, trailAtr: 3, slAtr: 1.5 },
     });
     const fmt = fmtNum;
     const trend = last.c > x.ema200[i] ? 'above EMA200' : last.c < x.ema200[i] ? 'below EMA200' : 'at EMA200';
     const emaCross = x.ema20[i] > x.ema50[i] ? 'EMA20>EMA50' : x.ema20[i] < x.ema50[i] ? 'EMA20<EMA50' : 'EMA20=EMA50';
-    log(`FOREX ${market.symbol} analyze ${interval} ${strategy}: close=${last.c.toFixed(market.digits)} ${trend} ${emaCross} RSI=${fmt(x.rsi[i], 1)} ADX=${fmt(x.adx[i], 1)} ATR=${fmt(x.atr[i], market.digits)} decision=${pos ? 'manage position' : sig ? `signal ${sig.side} (${sig.reason})` : 'no signal, wait'}`);
+    log(`FOREX ${market.symbol} analyze ${interval} ${strategy}: close=${last.c.toFixed(market.digits)} ${trend} ${emaCross} RSI=${fmt(x.rsi[i], 1)} ADX=${fmt(x.adx[i], 1)} ATR=${fmt(x.atr[i], market.digits)} decision=${pos ? 'manage position' : analysisOnly ? 'analysis only, no entry' : sig ? `signal ${sig.side} (${sig.reason})` : 'no signal, wait'}`);
 
     if (pos?.exitChannel) {
       pos.exitTrigger = channelTrigger(x, i, pos.side);
@@ -201,7 +206,7 @@ export async function runForexPaperTick(cfg = {}) {
       : state.day.trades >= maxTradesDay ? `max ${maxTradesDay} trades/UTC day`
       : Object.keys(state.positions).length >= maxOpen ? `${maxOpen} positions open` : null;
     const budget = blocked ? 0 : candidateRiskBudget({
-      equity: state.paperEquity, riskPct: Math.min(riskPct, strategy === 'breakout4h' ? 0.5 : riskPct),
+      equity: state.paperEquity, riskPct,
       openRisk: fxOpenRisk(), day: state.day, dailyLossPct,
     });
     if (blocked || !(budget > 0)) {
@@ -252,6 +257,8 @@ export async function runForexPaperTick(cfg = {}) {
     status: 'running',
     interval,
     strategy,
+    entrySymbols,
+    analysisOnlySymbols: symbols.map((d) => d.symbol).filter((x) => !entrySymbols.includes(x)),
     dataSource: `Yahoo Finance public ${interval} (Gold via GC futures proxy)`,
     paperEquity: state.paperEquity,
     positions: state.positions,

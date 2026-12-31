@@ -56,7 +56,7 @@ export function backtestPortfolio(series, cfg) {
         const sl = entry - dir * sig.stopDist;
         const room = maxNotional(cfg, equity) - openNotional();
         const openRisk = totalOpenRisk(Object.values(pos), { feePct: cfg.feePct, slippagePct: cfg.slippagePct + (cfg.spreadPct ?? 0) / 2 });
-        const budget = candidateRiskBudget({ equity, riskPct: Math.min(cfg.riskPct, cfg.strategy === 'breakout4h' ? 0.5 : cfg.riskPct), openRisk, day, dailyLossPct: cfg.dailyLossPct });
+        const budget = candidateRiskBudget({ equity, riskPct: Math.min(cfg.riskPct, ['breakout4h', 'breakout1h'].includes(cfg.strategy) ? 0.5 : cfg.riskPct), openRisk, day, dailyLossPct: cfg.dailyLossPct });
         const qty = room > 0 ? sizeForRisk({ riskAmt: budget, entry, stop: sl, feePct: cfg.feePct, slippagePct: cfg.slippagePct + (cfg.spreadPct ?? 0) / 2, maxNotional: room }) : 0;
         if (qty > 0) {
           pos[s] = {
@@ -152,7 +152,7 @@ export function fundingCost(cfg, symbol, pos, exitT) {
 }
 export const fundingVerified = (cfg) => !!cfg.fundingEvents || Number.isFinite(cfg.fundingPct8h);
 
-// Final-6-months untouched holdout summary (judge breakout4h on this).
+// Final-6-months untouched holdout summary (judge Donchian breakout on this).
 export function holdoutSummary(trades, startBalance, endT) {
   const from = endT - 182.5 * 86400e3;
   return { from, ...summarize(trades.filter((t) => t.entryT >= from), startBalance) };

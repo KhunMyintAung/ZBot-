@@ -12,6 +12,62 @@ import {
   currentSettings, saveSettings as saveSettingsShared, keyStatus, saveKeys, chartData, parseCsv,
 } from './service.js';
 import { FOREX_SYMBOLS, forexPnl } from './forex.js';
+import { predictGhostCandle, GHOST_SYMBOLS, detectPattern } from './ghost-candle.js';
+import { readTechMode } from './tech-mode.js';
+import { ghostLessons } from './ghost-telegram.js';
+import { ema } from './indicators.js';
+
+// Ghost Candle chart data: live 15m candles (testnet fallback where live is
+// region-blocked) + next-candle prediction + graded lesson for the symbol.
+const ghostCache = new Map();
+const ghostApiHits = new Map(); // ip -> timestamps, for 429 + Retry-After
+async function ghostData(symbol, tf = '1h') {
+  tf = tf === '15m' ? '15m' : '1h';
+  if (!GHOST_SYMBOLS.includes(symbol)) throw new Error(`${symbol} is not a Ghost Candle symbol`);
+  const hit = ghostCache.get(symbol + tf);
+  if (hit && Date.now() - hit.at < 800) return hit.data;
+  let source = (process.env.GHOST_DATA_SOURCE ?? 'live').toLowerCase() === 'testnet' ? 'testnet' : 'live';
+  // 1 month of candles (owner: chart/signals disappearing, download ~1 month).
+  // 1h: 720 bars. 15m: 2880 bars via pagination. Cached 60s; WS keeps live.
+  const want = tf === '1h' ? 721 : 2881;
+  const fetchMonth = async (src) => {
+    const ex = new Binance({ ...cfg, market: 'futures', mode: 'paper', paperDataSource: src });
+    const out = []; let endTime;
+    while (out.length < want) {
+      const rows = await ex.klines(symbol, tf, { limit: Math.min(1500, want - out.length), endTime });
+      if (!rows.length) break;
+      out.unshift(...rows); endTime = rows[0].t - 1;
+      if (rows.length < 2) break;
+    }
+    return out;
+  };
+  let raw;
+  if (hit?.raw && Date.now() - hit.rawAt < 60000) { raw = hit.raw; source = hit.data.source; }
+  else {
+    try { raw = await fetchMonth(source); }
+    catch (e) { if (source !== 'live') throw e; source = 'testnet'; raw = await fetchMonth(source); }
+  }
+  const forming = raw.at(-1)?.closeT >= Date.now() ? raw.at(-1) : null;
+  const ks = raw.filter((k) => k.closeT < Date.now());
+  let records = [];
+  try { records = JSON.parse(fs.readFileSync(path.join(STATE_DIR, 'ghost-history.json'), 'utf8')).records ?? []; } catch { /* none yet */ }
+  const lesson = ghostLessons(records, tf)[symbol];
+  const candles = ks; const predCandles = ks.slice(-50);
+  const closes = ks.map((k) => k.c);
+  const e9 = ema(closes, 9), e21 = ema(closes, 21);
+  // Prefer the recorded AI prediction for the candle now forming.
+  const recorded = forming
+    ? records.filter((r) => r.symbol === symbol && (r.tf ?? '15m') === tf && r.pred.predicted_candle.time === Math.floor(forming.t / 1000)).at(-1)?.pred
+    : null;
+  const data = {
+    symbol, tf, source, lesson, forming,
+    prediction: recorded ?? { ...predictGhostCandle(predCandles, lesson, tf === '1h' ? 3600000 : 900000), engine: 'quant' },
+    candles: candles.map((k, i) => ({ ...k, e9: e9[i], e21: e21[i] })),
+    graded: records.filter((r) => r.symbol === symbol && (r.tf ?? '15m') === tf && r.actual).map((r) => ({ time: r.pred.predicted_candle.time, bias: r.pred.bias, confidence: r.pred.confidence, hit: r.hit })),
+  };
+  ghostCache.set(symbol + tf, { at: Date.now(), raw, rawAt: hit?.raw && raw === hit.raw ? hit.rawAt : Date.now(), data });
+  return data;
+}
 import {
   verifyPassword, newSession, validSession, endSession, sessionCookie, clearCookie, cookieToken,
   loginAllowed, loginFailed, loginOk,
@@ -21,6 +77,7 @@ import {
 // It never sends orders itself: Close/Stop are queued for the bot, which does the work.
 // It never shows or edits API keys, MODE or LIVE_CONFIRM.
 const PAGE = path.join(ROOT, 'dashboard', 'index.html');
+const GHOST_PAGE = path.join(ROOT, 'dashboard', 'ghost.html');
 
 let cfg = loadConfig();
 let ex = new Binance({ ...cfg, mode: 'paper' }); // public prices only
@@ -233,6 +290,71 @@ export function startDashboard(_cfg, port = 8787) {
         catch (e) { return json(res, /amount|rate for/.test(e.message) ? 400 : 503, { error: e.message }, cors); }
       }
 
+      // ---- public Ghost Candle PWA (owner: no password, installable) ----
+      if (req.method === 'GET' && (url.pathname === '/ghost' || url.pathname === '/ghost/')) {
+        return send(res, 200, 'text/html; charset=utf-8', fs.readFileSync(GHOST_PAGE), { 'cache-control': 'public, max-age=60' });
+      }
+      if (req.method === 'GET' && url.pathname === '/ghost-manifest.webmanifest') {
+        return send(res, 200, 'application/manifest+json', fs.readFileSync(path.join(ROOT, 'dashboard', 'ghost-manifest.webmanifest')), { 'cache-control': 'public, max-age=3600' });
+      }
+      if (req.method === 'GET' && url.pathname === '/ghost-sw.js') {
+        return send(res, 200, 'text/javascript; charset=utf-8', fs.readFileSync(path.join(ROOT, 'dashboard', 'ghost-sw.js')), { 'cache-control': 'public, max-age=60', 'service-worker-allowed': '/' });
+      }
+      if (req.method === 'GET' && /^\/ghost-icon-(192|512)\.png$/.test(url.pathname)) {
+        return send(res, 200, 'image/png', fs.readFileSync(path.join(ROOT, 'dashboard', url.pathname.slice(1))), { 'cache-control': 'public, max-age=86400' });
+      }
+      if (url.pathname === '/api/ghost-public') {
+        const cors = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET, OPTIONS' };
+        if (req.method === 'OPTIONS') return send(res, 204, 'text/plain', '', cors);
+        if (req.method !== 'GET') return json(res, 405, { ok: false, error: 'GET only' }, cors);
+        try {
+          const data = await ghostData(String(url.searchParams.get('symbol') ?? 'ZECUSDT').toUpperCase(), url.searchParams.get('tf') ?? url.searchParams.get('timeframe') ?? '1h');
+          res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store', ...cors });
+          return res.end(JSON.stringify({ ...data, techMode: readTechMode() }));
+        } catch (e) { return json(res, 503, { ok: false, error: e.message }, cors); }
+      }
+
+      // GhostCandleForecastProps API for the owner's React hook:
+      // GET /api/ghost-candle?symbol=ZECUSDT&timeframe=1h
+      if (url.pathname === '/api/ghost-candle') {
+        const cors = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET, OPTIONS', 'access-control-expose-headers': 'Retry-After' };
+        if (req.method === 'OPTIONS') return send(res, 204, 'text/plain', '', cors);
+        if (req.method !== 'GET') return json(res, 405, { error: 'GET only' }, cors);
+        const ip = clientIp(req), now = Date.now();
+        const hits = (ghostApiHits.get(ip) ?? []).filter((t) => now - t < 60e3);
+        if (hits.length >= 120) {
+          const retryAfter = Math.max(1, Math.ceil((hits[0] + 60e3 - now) / 1000));
+          return json(res, 429, { error: 'Too many requests (120 per minute)' }, { ...cors, 'retry-after': String(retryAfter) });
+        }
+        hits.push(now); ghostApiHits.set(ip, hits);
+        if (ghostApiHits.size > 5000) ghostApiHits.clear();
+        try {
+          const symbol = String(url.searchParams.get('symbol') ?? 'ZECUSDT').toUpperCase();
+          const d = await ghostData(symbol, url.searchParams.get('timeframe') ?? '1h');
+          const g = d.prediction.predicted_candle;
+          const det = detectPattern(d.candles.slice(-42));
+          const fmt = (v) => v >= 1 ? v.toFixed(2) : v.toFixed(5);
+          const payload = {
+            symbol: symbol.replace('USDT', ' / USDT'),
+            timeframe: d.tf,
+            bias: d.prediction.bias.toUpperCase(),
+            confidence: d.prediction.confidence,
+            ohlc: { open: fmt(g.open), high: fmt(g.high), low: fmt(g.low), close: fmt(g.close) },
+            pattern: det.pattern,
+            resistance: fmt(det.resistance),
+            support: fmt(det.support),
+            reasoning: d.prediction.reason,
+            bullishPct: d.prediction.bias === 'Bullish' ? d.prediction.confidence : d.prediction.bias === 'Bearish' ? 100 - d.prediction.confidence : 50,
+            bearishPct: d.prediction.bias === 'Bearish' ? d.prediction.confidence : d.prediction.bias === 'Bullish' ? 100 - d.prediction.confidence : 50,
+            winRate: d.lesson.samples ? Math.round(d.lesson.hits / d.lesson.samples * 100) : null,
+            graded: d.lesson.samples ?? 0,
+            updatedAt: new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Rangoon' }) + ' MMT',
+          };
+          res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store', ...cors });
+          return res.end(JSON.stringify(payload));
+        } catch (e) { return json(res, 503, { error: e.message }, cors); }
+      }
+
       // ---- login ----
       if (needLogin) {
         if (req.method === 'GET' && url.pathname === '/login') return send(res, 200, 'text/html; charset=utf-8', fs.readFileSync(LOGIN_PAGE));
@@ -267,6 +389,7 @@ export function startDashboard(_cfg, port = 8787) {
         if (url.pathname === '/api/settings') return json(res, 200, currentSettings());
         if (url.pathname === '/api/keys') return json(res, 200, keyStatus());
         if (url.pathname === '/api/chart') return json(res, 200, await chartData(cfg, String(url.searchParams.get('symbol') ?? cfg.symbol).toUpperCase()));
+        if (url.pathname === '/api/ghost') return json(res, 200, await ghostData(String(url.searchParams.get('symbol') ?? 'ZECUSDT').toUpperCase(), url.searchParams.get('tf') ?? url.searchParams.get('timeframe') ?? '1h'));
         return send(res, 404, 'text/plain', 'not found');
       }
 
